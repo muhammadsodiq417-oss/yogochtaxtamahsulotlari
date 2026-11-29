@@ -1,5 +1,7 @@
 # Torets — yog‘och sexi va savdo hisobi
 
+Manzil: https://muhammadsodiq417-oss.github.io/yogochtaxtamahsulotlari/ (alohida domen ulanguncha)
+
 Yog‘ochga ishlov berish va uning savdosi uchun web ilova. Telefon va kompyuterda ishlaydi, internetsiz ham ochiladi, ma’lumot qurilmada va serverda (Firebase) saqlanadi.
 
 ## Nimalar bor
@@ -33,7 +35,7 @@ Pul butun sonda saqlanadi (so‘m, sent), hajm — mm³ da, uzunlik — mm da. K
 
 ## Serverni ulash (Firebase)
 
-1. console.firebase.google.com → **Add project** → nomi `yogoch-hisob`.
+1. console.firebase.google.com → **Add project** → nomi `yogochtaxtamahsulotlari`.
 2. **Authentication** → Get started → **Email/Password** ni yoqing.
 3. **Firestore Database** → Create database → `eur3 (Europe)` → production mode.
 4. **Firestore → Rules**: shu repodagi `firestore.rules` matnini to‘liq qo‘ying va **Publish**.
