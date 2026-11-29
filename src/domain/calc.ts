@@ -1,0 +1,247 @@
+/* Biznes hisob-kitoblari. Hamma funksiya "toza": bazadan hisoblaydi, hech narsani o‘zgartirmaydi.
+   Bekor qilingan (void) va o‘chirilgan (del) yozuvlar hisobga kirmaydi. */
+import type { DB, Load, Batch, Product, Employee, LoadRow, SellUnit, Base } from '../data/types';
+import { convert, mulDivRound, pieceVol, priceByLen, priceByVol, type Cur } from '../lib/num';
+import { daysInMonth, startOfDay, startOfMonth, startOfNextMonth, DAY } from '../lib/dates';
+
+export const live = <T extends Base>(arr: T[]) => arr.filter((x) => !x.void && !x.del);
+export const byId = <T extends Base>(arr: T[]) => new Map(arr.map((x) => [x.id, x]));
+
+export function currentRate(db: DB): number {
+  const r = live(db.rates);
+  if (!r.length) return 0;
+  let best = r[0];
+  for (const x of r) if (x.at > best.at || (x.at === best.at && x.v > best.v)) best = x;
+  return best.rate100;
+}
+/** Berilgan vaqtdagi kurs */
+export function rateAt(db: DB, t: number): number {
+  let best = 0, bt = -1;
+  for (const x of live(db.rates)) if (x.at <= t && x.at > bt) { best = x.rate100; bt = x.at; }
+  return best || currentRate(db);
+}
+
+export const productPiece = (p: Pick<Product, 't' | 'w' | 'l'>) => pieceVol(p.t, p.w, p.l);
+
+/* ---------- G‘o‘la (xom ashyo) ---------- */
+export interface LoadStat { load: Load; inVol: number; inCount: number; outVol: number; outCount: number; doneVol: number; openVol: number; restVol: number; restCount: number; restRows: LoadRow[]; adjVol: number }
+
+export function loadStats(db: DB): Map<string, LoadStat> {
+  const res = new Map<string, LoadStat>();
+  for (const l of live(db.loads)) res.set(l.id, { load: l, inVol: l.vol, inCount: l.count, outVol: 0, outCount: 0, doneVol: 0, openVol: 0, restVol: l.vol, restCount: l.count, restRows: l.rows.map((r) => ({ ...r })), adjVol: 0 });
+  for (const b of live(db.batches)) {
+    const s = res.get(b.loadId);
+    if (!s) continue;
+    s.outVol += b.vol; s.outCount += b.count;
+    if (b.status === 'done') s.doneVol += b.vol; else s.openVol += b.vol;
+    for (const br of b.rows || []) {
+      const rr = s.restRows.find((x) => x.d === br.d);
+      if (rr) { rr.n -= br.n; rr.vol -= br.vol; }
+    }
+  }
+  for (const a of live(db.adjusts)) {
+    if (!a.loadId) continue;
+    const s = res.get(a.loadId);
+    if (s) s.adjVol += a.vol || 0;
+  }
+  for (const s of res.values()) {
+    s.restVol = s.inVol - s.outVol + s.adjVol;
+    s.restCount = s.inCount - s.outCount;
+    s.restRows = s.restRows.filter((r) => r.n > 0);
+  }
+  return res;
+}
+
+/* ---------- Partiyalar ---------- */
+export interface BatchStat { batch: Batch; outVol: number; outDona: number; waste: number; yieldPct: number }
+export function batchStats(db: DB): Map<string, BatchStat> {
+  const res = new Map<string, BatchStat>();
+  for (const b of live(db.batches)) res.set(b.id, { batch: b, outVol: 0, outDona: 0, waste: 0, yieldPct: 0 });
+  for (const o of live(db.outputs)) { const s = res.get(o.batchId); if (s) { s.outVol += o.vol; s.outDona += o.dona; } }
+  for (const s of res.values()) {
+    s.waste = s.batch.status === 'done' ? Math.max(0, s.batch.vol - s.outVol) : 0;
+    s.yieldPct = s.batch.vol ? s.outVol / s.batch.vol : 0;
+  }
+  return res;
+}
+
+/* ---------- Tayyor mahsulot qoldig‘i ---------- */
+export interface StockRow { product: Product; dona: number; vol: number; len: number; inDona: number; soldDona: number; retDona: number; adjDona: number }
+export function productStock(db: DB, until = Infinity): Map<string, StockRow> {
+  const res = new Map<string, StockRow>();
+  for (const p of db.products.filter((x) => !x.void)) res.set(p.id, { product: p, dona: 0, vol: 0, len: 0, inDona: 0, soldDona: 0, retDona: 0, adjDona: 0 });
+  for (const o of live(db.outputs)) if (o.at <= until) { const s = res.get(o.productId); if (s) s.inDona += o.dona; }
+  for (const sale of live(db.sales)) if (sale.at <= until) for (const it of sale.items) { const s = res.get(it.productId); if (s) s.soldDona += it.dona; }
+  for (const r of live(db.returns)) if (r.at <= until) for (const it of r.items) { const s = res.get(it.productId); if (s) s.retDona += it.dona; }
+  for (const a of live(db.adjusts)) if (a.productId && a.at <= until) { const s = res.get(a.productId); if (s) s.adjDona += a.dona || 0; }
+  for (const s of res.values()) {
+    s.dona = s.inDona - s.soldDona + s.retDona + s.adjDona;
+    s.vol = s.dona * productPiece(s.product);
+    s.len = s.dona * s.product.l;
+  }
+  return res;
+}
+
+/* ---------- Umumiy oqim (yuk devori) ---------- */
+export interface Flow { inVol: number; doneVol: number; openVol: number; restVol: number }
+export function flowTotals(db: DB, loadIds?: string[]): Flow {
+  const st = loadStats(db);
+  const f: Flow = { inVol: 0, doneVol: 0, openVol: 0, restVol: 0 };
+  for (const s of st.values()) {
+    if (loadIds && !loadIds.includes(s.load.id)) continue;
+    f.inVol += s.inVol; f.doneVol += s.doneVol; f.openVol += s.openVol; f.restVol += s.restVol;
+  }
+  return f;
+}
+
+/** Soatlik oqim: [from, to] oralig‘ida har soat uchun arraga berilgan g‘o‘la va chiqqan tayyor mahsulot (mm³) */
+export function hourly(db: DB, from: number, to: number) {
+  const hours: { t: number; logVol: number; outVol: number; doneVol: number }[] = [];
+  for (let t = from; t <= to; t += 3_600_000) hours.push({ t, logVol: 0, outVol: 0, doneVol: 0 });
+  const idx = (t: number) => Math.floor((t - from) / 3_600_000);
+  for (const b of live(db.batches)) {
+    if (b.at >= from && b.at <= to) { const h = hours[idx(b.at)]; if (h) h.logVol += b.vol; }
+    if (b.status === 'done' && b.doneAt && b.doneAt >= from && b.doneAt <= to) { const h = hours[idx(b.doneAt)]; if (h) h.doneVol += b.vol; }
+  }
+  for (const o of live(db.outputs)) if (o.at >= from && o.at <= to) { const h = hours[idx(o.at)]; if (h) h.outVol += o.vol; }
+  return hours;
+}
+
+/* ---------- Savdo hisobi ---------- */
+export interface Qty { dona: number; vol: number; len: number }
+/** Kiritilgan miqdorni (birlikda) donaga aylantirish. m³/metrda kiritilsa eng yaqin butun donaga yaxlitlanadi. */
+export function qtyFrom(p: Pick<Product, 't' | 'w' | 'l'>, unit: SellUnit, value: number): Qty {
+  const pv = productPiece(p);
+  let dona = 0;
+  if (unit === 'dona') dona = Math.round(value);
+  else if (unit === 'm3') dona = pv ? mulDivRound(value, 1, pv) : 0;      // value — mm³
+  else dona = p.l ? mulDivRound(value, 1, p.l) : 0;                      // value — mm
+  return { dona, vol: dona * pv, len: dona * p.l };
+}
+/** Mahsulot narxi bo‘yicha summa (narx — product.unit birligida, minor) */
+export function lineSum(unit: SellUnit, price: number, q: Qty): number {
+  if (unit === 'm3') return priceByVol(price, q.vol);
+  if (unit === 'metr') return priceByLen(price, q.len);
+  return price * q.dona;
+}
+
+/* ---------- Qarzlar ---------- */
+export interface Bal { UZS: number; USD: number }
+const zb = (): Bal => ({ UZS: 0, USD: 0 });
+export const balToUZS = (b: Bal, rate100: number) => b.UZS + convert(b.USD, 'USD', 'UZS', rate100);
+
+/** Mijozlar qarzi: musbat — mijoz bizga qarzdor */
+export function clientBalances(db: DB, until = Infinity): Map<string, Bal> {
+  const res = new Map<string, Bal>();
+  const g = (id: string) => { let b = res.get(id); if (!b) { b = zb(); res.set(id, b); } return b; };
+  for (const s of live(db.sales)) if (s.clientId && s.at <= until) g(s.clientId)[s.cur] += s.debt;
+  for (const r of live(db.returns)) if (r.clientId && r.at <= until) g(r.clientId)[r.cur] -= (r.total - r.refund);
+  for (const p of live(db.clientPays)) if (p.at <= until) g(p.clientId)[p.applyCur] -= p.applyAmt;
+  return res;
+}
+/** Ta'minotchilarga qarzimiz: musbat — biz qarzdormiz */
+export function supplierBalances(db: DB, until = Infinity): Map<string, Bal> {
+  const res = new Map<string, Bal>();
+  const g = (id: string) => { let b = res.get(id); if (!b) { b = zb(); res.set(id, b); } return b; };
+  for (const l of live(db.loads)) if (l.at <= until) g(l.supplierId)[l.cur] += l.total - l.paid;
+  for (const p of live(db.supplierPays)) if (p.at <= until) g(p.supplierId)[p.applyCur] -= p.applyAmt;
+  return res;
+}
+/** Muddati o‘tgan nasiyalar (FIFO: eski sotuvlar birinchi yopiladi) */
+export function overdue(db: DB, now = Date.now()) {
+  const out: { clientId: string; saleId: string; due: number; left: number; cur: Cur }[] = [];
+  const bal = clientBalances(db);
+  for (const [cid, b] of bal) {
+    for (const cur of ['UZS', 'USD'] as Cur[]) {
+      let left = b[cur];
+      if (left <= 0) continue;
+      const sales = live(db.sales).filter((s) => s.clientId === cid && s.cur === cur && s.debt > 0).sort((a, c) => c.at - a.at);
+      for (const s of sales) { // eng yangidan orqaga: qolgan qarz eng yangi sotuvlarga tegishli
+        if (left <= 0) break;
+        const part = Math.min(left, s.debt);
+        if (s.due && s.due < startOfDay(now)) out.push({ clientId: cid, saleId: s.id, due: s.due, left: part, cur });
+        left -= part;
+      }
+    }
+  }
+  return out;
+}
+
+/* ---------- Hodimlar ish haqi ---------- */
+export interface PayCalc { earned: number; base: number; units: number; unitLabel: string; bonus: number; fine: number; paid: number; balance: number; days: number }
+export function payroll(db: DB, emp: Employee, from: number, to: number): PayCalc {
+  let base = 0, units = 0, unitLabel = '', days = 0;
+  if (emp.pay === 'kunbay') {
+    for (const a of live(db.attendance)) if (a.empId === emp.id) { const t = new Date(a.day + 'T12:00').getTime(); if (t >= from && t <= to) days += a.part; }
+    base = Math.round(emp.rate * days); units = days; unitLabel = 'kun';
+  } else if (emp.pay === 'ishbay') {
+    const basis = emp.basis || 'm3_log';
+    if (basis === 'm3_log') {
+      for (const b of live(db.batches)) if (b.status === 'done' && b.doneAt && b.doneAt >= from && b.doneAt <= to && b.workers.includes(emp.id)) units += Math.round(b.vol / b.workers.length);
+      base = priceByVol(emp.rate, units); unitLabel = 'm³ g‘o‘la';
+    } else {
+      for (const o of live(db.outputs)) if (o.at >= from && o.at <= to && o.workers.includes(emp.id)) units += basis === 'dona' ? o.dona / o.workers.length : Math.round(o.vol / o.workers.length);
+      if (basis === 'dona') { base = Math.round(emp.rate * units); unitLabel = 'dona'; }
+      else { base = priceByVol(emp.rate, units); unitLabel = 'm³ mahsulot'; }
+    }
+  } else {
+    // oylik: har oy uchun kun ulushi bo‘yicha (to‘liq oy — to‘liq maosh)
+    const start = Math.max(from, startOfDay(emp.at));
+    let t = startOfMonth(start);
+    while (t <= to) {
+      const mEnd = startOfNextMonth(t) - 1;
+      const a = Math.max(t, start), b = Math.min(mEnd, to);
+      if (b >= a) {
+        const d = Math.round((startOfDay(b) - startOfDay(a)) / DAY) + 1;
+        const dim = daysInMonth(t);
+        base += mulDivRound(emp.rate, Math.min(d, dim), dim);
+        days += Math.min(d, dim);
+      }
+      t = startOfNextMonth(t);
+    }
+    units = days; unitLabel = 'kun';
+  }
+  let bonus = 0, fine = 0, paid = 0;
+  for (const p of live(db.salaryPays)) if (p.empId === emp.id && p.at >= from && p.at <= to) {
+    if (p.kind === 'bonus') bonus += p.amt; else if (p.kind === 'jarima') fine += p.amt; else paid += p.amt;
+  }
+  const earned = base + bonus - fine;
+  return { earned, base, units, unitLabel, bonus, fine, paid, balance: earned - paid, days };
+}
+
+/* ---------- Pul oqimi (kassa) ---------- */
+export interface CashRow { t: number; kind: string; text: string; cur: Cur; amt: number; method: string; sign: 1 | -1; ref: string }
+export function cashflow(db: DB, from: number, to: number): CashRow[] {
+  const rows: CashRow[] = [];
+  const inR = (t: number) => t >= from && t <= to;
+  const cl = byId(db.clients), sp = byId(db.suppliers), em = byId(db.employees);
+  for (const s of live(db.sales)) if (inR(s.at)) for (const p of s.pays) if (p.amt) rows.push({ t: s.at, kind: 'Sotuv', text: s.clientId ? cl.get(s.clientId)?.name || '' : s.clientName || 'Xaridor', cur: s.cur, amt: p.amt, method: p.method, sign: 1, ref: s.id });
+  for (const p of live(db.clientPays)) if (inR(p.at)) rows.push({ t: p.at, kind: 'Mijoz to‘lovi', text: cl.get(p.clientId)?.name || '', cur: p.cur, amt: p.amt, method: p.method, sign: 1, ref: p.id });
+  for (const r of live(db.returns)) if (inR(r.at) && r.refund) rows.push({ t: r.at, kind: 'Qaytarish', text: r.clientId ? cl.get(r.clientId)?.name || '' : 'Xaridor', cur: r.cur, amt: r.refund, method: r.refundMethod || 'naqd', sign: -1, ref: r.id });
+  for (const l of live(db.loads)) if (inR(l.at) && l.paid) rows.push({ t: l.at, kind: 'Yuk uchun', text: sp.get(l.supplierId)?.name || '', cur: l.cur, amt: l.paid, method: l.payMethod || 'naqd', sign: -1, ref: l.id });
+  for (const p of live(db.supplierPays)) if (inR(p.at)) rows.push({ t: p.at, kind: 'Ta’minotchiga', text: sp.get(p.supplierId)?.name || '', cur: p.cur, amt: p.amt, method: p.method, sign: -1, ref: p.id });
+  for (const e of live(db.expenses)) if (inR(e.at)) rows.push({ t: e.at, kind: 'Harajat', text: e.cat + (e.note ? ': ' + e.note : ''), cur: e.cur, amt: e.amt, method: e.method, sign: -1, ref: e.id });
+  for (const p of live(db.salaryPays)) if (inR(p.at) && (p.kind === 'avans' || p.kind === 'oylik')) rows.push({ t: p.at, kind: p.kind === 'avans' ? 'Avans' : 'Ish haqi', text: em.get(p.empId)?.name || '', cur: 'UZS', amt: p.amt, method: p.method, sign: -1, ref: p.id });
+  return rows.sort((a, b) => b.t - a.t);
+}
+
+/** Valyuta bo‘yicha yig‘indi */
+export function sumBy(rows: { cur: Cur; amt: number; sign?: number }[]): Bal {
+  const b = zb();
+  for (const r of rows) b[r.cur] += r.amt * (r.sign ?? 1);
+  return b;
+}
+
+/* ---------- Tannarx va foyda (taxminiy) ----------
+   G‘o‘la tannarxi: yukning 1 m³ narxi. Mahsulot tannarxi = sarflangan g‘o‘la hajmi ulushi bo‘yicha.
+   Bu yerda oddiy usul: davr sotuvi − davrda arraga berilgan g‘o‘la qiymati − harajatlar − ish haqi. */
+export function rawCostUZS(db: DB, from: number, to: number): number {
+  const loads = byId(live(db.loads));
+  let s = 0;
+  for (const b of live(db.batches)) if (b.at >= from && b.at <= to) {
+    const l = loads.get(b.loadId);
+    if (!l) continue;
+    s += convert(priceByVol(l.price, b.vol), l.cur, 'UZS', l.rate100);
+  }
+  return s;
+}

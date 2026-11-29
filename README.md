@@ -1,0 +1,59 @@
+# Torets — yog‘och sexi va savdo hisobi
+
+Yog‘ochga ishlov berish va uning savdosi uchun web ilova. Telefon va kompyuterda ishlaydi, internetsiz ham ochiladi, ma’lumot qurilmada va serverda (Firebase) saqlanadi.
+
+## Nimalar bor
+
+- **Yuk qabul.** Ta’minotchidan kelgan yuk mashinasi: g‘o‘lalar diametri va soni bo‘yicha hajm **GOST 2708-75** jadvalidan hisoblanadi (3–6,5 m, 8–80 sm). Boshqa uzunlik yoki xohlasangiz, hajm qo‘lda yoziladi. Narx $ yoki so‘mda, to‘langan qismi, qolgani ta’minotchiga qarz.
+- **Arra sexi.** G‘o‘lani stanokka berish (qaysi yukdan, qaysi diametrdan nechta), arrachilar, tayyor mahsulotni kiritish, partiyani yakunlash. Chiqim foizi, otxod va qipiq avtomatik. Bosh panelda **yuk devori**: arradan o‘tgani, arradagisi va omborda qolgani soatlik oqim bilan.
+- **O‘lchov birliklari.** Mahsulot o‘lchami (mm) bo‘yicha m³, metr va dona bir-biriga aniq aylanadi.
+- **Ombor.** Tayyor mahsulot va g‘o‘la qoldig‘i; har mahsulot harakati: boshlang‘ich + kirim − sotuv + qaytarish ± sanoq = yakuniy. Manfiy qoldiq bloklanadi.
+- **Savdo.** Mijoz, mahsulotlar (dona, m³ yoki metrda), chegirma, naqd/karta/Click/Payme/o‘tkazma, nasiya va muddat, nasiya chegarasi, chek (chop etish, Telegram uchun nusxa). **Qaytarish (vozvrat)** sotuvdan yoki alohida.
+- **Mijozlar va ta’minotchilar bazasi.** Qarz ikki valyutada, akt sverka (boshlang‘ich qoldiq, harakatlar, yakuniy qoldiq), muddati o‘tgan nasiyalar.
+- **Harajatlar.** Turlari bo‘yicha.
+- **Hodimlar.** Kunbay (davomat bo‘yicha), ishbay (arralangan g‘o‘la m³, tayyor mahsulot m³ yoki dona; partiyadagi ishchilar soniga teng bo‘linadi), oylik (to‘liq bo‘lmagan oy kunlar ulushi bilan). Avans, ish haqi, bonus, jarima.
+- **Dollar kursi** qo‘lda belgilanadi; har amal o‘z vaqtidagi kurs bilan saqlanadi.
+- **Hisobotlar.** Ishlab chiqarish (kun va soat bo‘yicha), savdo, foyda va kassa, qarzlar, ombor, ish haqi. **Excel, CSV, PDF** ga saqlash. Davr soatigacha tanlanadi.
+- **Audit (mustaqil tekshiruv).** Har kuni avtomatik va istalgan payt qo‘lda. 23 ta tekshiruv: sotuv = mahsulotlar − chegirma = to‘lov + nasiya, GOST hajmi, yuk summasi, kurs bo‘yicha o‘tkazish, arraga ortiqcha berish, ombor ikki usulda, qarzlar ikki usulda, kassa sanog‘i farqi, takroriy amallar, kursning keskin o‘zgarishi, **yopilgan kun keyin o‘zgartirilgani** va boshqalar. Nomuvofiqlik farqi va yozuvlar ID si bilan yoziladi, jimgina tuzatilmaydi, faqat admin izoh bilan yopadi.
+- **Kassa va bank** alohida: boshlang‘ich qoldiq, kassa amallari (naqd → bank, egasi oldi/qo‘ydi), kassani sanash.
+- **Zaxira.** Har kuni avtomatik (qurilmada 7 kunlik), faylga yuklab olish, SHA-256 nazorat summasi bilan tekshirish va tiklash (tiklash sinovi tugmasi bor).
+- **Brend.** Egasi nomi va logotipini Sozlamalarda o‘zgartiradi.
+
+## Xavfsizlik
+
+- Kirish faqat login va parol bilan (kamida 8 belgi). 5 marta xato — 15 daqiqa yopiq.
+- Rollar: **egasi, menejer, sotuvchi, omborchi, arrachi**. Har rol faqat o‘z bo‘limlarini ko‘radi; serverda ham Firestore qoidalari bilan tekshiriladi (`firestore.rules`, `tools/gen-rules.ts` dan yaratiladi).
+- **Yangi qurilma** egasi tasdiqlamaguncha ishlamaydi; tasdiqlanmagan qurilmadan serverga yozib bo‘lmaydi.
+- Ilova ishlatilmasa o‘zi qulflanadi (PIN). Egasi hisobni bir zumda to‘xtata oladi.
+- Moliyaviy yozuv o‘chirilmaydi va o‘zgartirilmaydi: faqat sabab bilan **bekor qilinadi**. Har tahrirda oldingi va yangi qiymat jurnalga yoziladi (kim, qachon, qaysi qurilmadan).
+
+## Aniqlik
+
+Pul butun sonda saqlanadi (so‘m, sent), hajm — mm³ da, uzunlik — mm da. Kurs bo‘yicha ko‘paytirish BigInt bilan, yarimdan yuqorisi yaxlitlanadi. Kasr xatosi (0,1 + 0,2) bo‘lmaydi. Hamma formula `src/domain/` da va mustaqil testlar bilan tekshirilgan.
+
+## Serverni ulash (Firebase)
+
+1. console.firebase.google.com → **Add project** → nomi `yogoch-hisob`.
+2. **Authentication** → Get started → **Email/Password** ni yoqing.
+3. **Firestore Database** → Create database → `eur3 (Europe)` → production mode.
+4. **Firestore → Rules**: shu repodagi `firestore.rules` matnini to‘liq qo‘ying va **Publish**.
+5. ⚙️ Project settings → Web app (`</>`) → `firebaseConfig` ni `src/data/config.ts` dagi `BUILD_FB_CONFIG` ga yozing (yoki ilovada egasi Sozlamalar → Server bo‘limida qo‘yadi).
+6. Birinchi ochilishda **egasi** hisobi yaratiladi. Keyin hodimlarga Sozlamalar → Foydalanuvchilar bo‘limidan login beriladi.
+
+## Domen
+
+Repo ildiziga `CNAME` fayli (bitta qatorda domen, masalan `hisob.misol.uz`) qo‘shiladi. Domen DNS ida: `CNAME` yozuvi → `muhammadsodiq417-oss.github.io` (asosiy domen bo‘lsa — GitHub Pages IP manzillariga `A` yozuvlari). Keyin GitHub → Settings → Pages → Custom domain va **Enforce HTTPS**.
+
+## Dasturchi uchun
+
+```
+npm ci
+npm run dev          # ishlab chiqish
+npm run typecheck    # tiplar
+npm test             # 74 ta unit va integratsiya testi
+npx vite-node tools/gen-rules.ts   # firestore.rules ni yangilash
+npm run build && npx vite preview --port 4173 &
+python3 tests/e2e.py # brauzerda to‘liq sinov (telefon va kompyuter)
+```
+
+`main` ga yuborilganda GitHub Actions hamma testni (shu jumladan Firestore qoidalarini emulyatorda) o‘tkazadi va faqat hammasi o‘tsa `gh-pages` ga joylaydi. Topilgan va tuzatilgan xatolar: `QA-LOG.md`.

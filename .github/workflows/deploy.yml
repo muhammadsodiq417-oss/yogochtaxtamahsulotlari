@@ -1,0 +1,64 @@
+name: Sinov va joylash
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+jobs:
+  test-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Paketlar
+        run: npm ci
+
+      - name: Tiplar tekshiruvi
+        run: npm run typecheck
+
+      - name: Formula, baza va sinxron testlari
+        run: npm test
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Firestore xavfsizlik qoidalari testi (emulyator)
+        run: |
+          npx vite-node tools/gen-rules.ts
+          git diff --exit-code firestore.rules || (echo "firestore.rules eskirgan: npx vite-node tools/gen-rules.ts" && exit 1)
+          npx -y firebase-tools@14 emulators:exec --only firestore --project demo-yogoch "RULES=1 npx vitest run tests/rules.test.ts"
+
+      - name: Yig‘ish
+        run: npm run build
+
+      - name: Brauzerda to‘liq sinov (telefon va kompyuter)
+        run: |
+          python3 -m pip install --quiet playwright
+          python3 -m playwright install --with-deps chromium
+          npx vite preview --port 4173 --strictPort &
+          sleep 4
+          python3 tests/e2e.py http://localhost:4173/
+
+      - name: GitHub Pages'ga joylash (faqat hamma test o‘tsa)
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          publish_branch: gh-pages
+          force_orphan: true

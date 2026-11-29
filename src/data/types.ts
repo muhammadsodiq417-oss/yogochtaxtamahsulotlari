@@ -1,0 +1,175 @@
+import type { Cur } from '../lib/num';
+
+/** Har bir yozuvning umumiy maydonlari */
+export interface Base {
+  id: string;
+  at: number;        // amal vaqti (ms)
+  v: number;         // oxirgi o‘zgarish vaqti (ms)
+  ct?: number;       // kiritilgan vaqti (ms)
+  by: string;        // kim yozdi (user id)
+  byName?: string;
+  dev: string;       // qaysi qurilmadan
+  del?: boolean;     // o‘chirilgan (faqat ma'lumotnomalar uchun)
+  void?: boolean;    // bekor qilingan amal (hisobga kirmaydi, tarixda qoladi)
+  voidBy?: string; voidAt?: number; voidReason?: string;
+}
+
+export type Role = 'egasi' | 'menejer' | 'sotuvchi' | 'omborchi' | 'arrachi';
+export const ROLE_LABEL: Record<Role, string> = { egasi: 'Egasi', menejer: 'Menejer', sotuvchi: 'Sotuvchi', omborchi: 'Omborchi', arrachi: 'Arrachi' };
+
+export interface UserDoc extends Base { name: string; login: string; role: Role; active: boolean; empId?: string; machineIds?: string[] }
+export interface DeviceDoc extends Base { uid: string; devId: string; name: string; ok: boolean; lastSeen?: number; okBy?: string }
+
+export interface Settings extends Base {
+  brandName: string;
+  brandLogo?: string;   // data URL (kichraytirilgan)
+  species: string[];
+  expenseCats: string[];
+  lockMinutes: number;
+  defaultCur: Cur;
+  lowStockM3?: number;
+  taxBp?: number;          // aylanmadan soliq, bazis punkt (4% = 400)
+  open?: { cashUZS: number; cashUSD: number; bankUZS: number; bankUSD: number; at: number };
+}
+export interface Rate extends Base { rate100: number; note?: string }
+
+export type SellUnit = 'm3' | 'dona' | 'metr';
+export interface Product extends Base {
+  name: string;
+  t: number; w: number; l: number;   // mm
+  species?: string;
+  unit: SellUnit;                    // asosiy narx birligi
+  price: number; cur: Cur;           // 1 birlik narxi (minor)
+  active: boolean;
+}
+export interface Machine extends Base { name: string; kind: string; active: boolean }
+export interface Supplier extends Base { name: string; phone?: string; note?: string; active: boolean }
+export interface Client extends Base { name: string; phone?: string; address?: string; note?: string; limit?: number; active: boolean }
+
+export type PayType = 'kunbay' | 'ishbay' | 'oylik';
+export type PieceBasis = 'm3_log' | 'm3_out' | 'dona';
+export interface Employee extends Base {
+  name: string; phone?: string; position?: string;
+  pay: PayType;
+  rate: number;              // so‘m: kunbay — 1 kun, oylik — 1 oy, ishbay — 1 birlik
+  basis?: PieceBasis;        // ishbay uchun
+  active: boolean;
+}
+
+/** Yuk qabul */
+export interface LoadRow { d: number; n: number; vol: number }  // d — sm, vol — jami mm³
+export interface Load extends Base {
+  supplierId: string;
+  truck?: string; driver?: string;
+  species: string;
+  len: number;                 // mm
+  method: 'gost' | 'manual';
+  rows: LoadRow[];             // gost usulida
+  count: number;               // g‘o‘lalar soni
+  vol: number;                 // mm³
+  price: number; cur: Cur;     // 1 m³ narxi
+  total: number;               // cur da
+  rate100: number;
+  paid: number;                // shu zahoti to‘langan (cur da)
+  payMethod?: string;
+  note?: string;
+}
+
+/** Arraga berilgan partiya */
+export interface Batch extends Base {
+  loadId: string;
+  machineId: string;
+  workers: string[];           // employee id
+  rows: LoadRow[];             // gost usuli: qaysi diametrdan nechta
+  count: number;
+  vol: number;                 // mm³
+  status: 'open' | 'done';
+  doneAt?: number;
+  note?: string;
+}
+/** Arradan chiqqan tayyor mahsulot */
+export interface Output extends Base { batchId: string; machineId: string; productId: string; dona: number; vol: number; workers: string[] }
+
+export interface SaleItem { productId: string; dona: number; vol: number; len: number; unit: SellUnit; price: number; sum: number }
+export interface Payment { method: PayMethod; amt: number }
+export type PayMethod = 'naqd' | 'karta' | 'click' | 'payme' | 'otkazma';
+export const PAY_LABEL: Record<PayMethod, string> = { naqd: 'Naqd', karta: 'Karta', click: 'Click', payme: 'Payme', otkazma: 'Bank o‘tkazma' };
+
+export interface Sale extends Base {
+  clientId: string | null;     // null — oddiy (naqd) xaridor
+  clientName?: string;
+  items: SaleItem[];
+  cur: Cur;
+  total: number;               // chegirmadan keyin
+  discount: number;
+  rate100: number;
+  pays: Payment[];
+  debt: number;                // nasiyaga qolgan (cur da)
+  due?: number;                // nasiya muddati
+  note?: string;
+}
+export interface ReturnItem { productId: string; dona: number; vol: number; price: number; sum: number; unit: SellUnit; len: number }
+export interface Return extends Base {
+  clientId: string | null;
+  saleId?: string;
+  items: ReturnItem[];
+  cur: Cur;
+  total: number;
+  rate100: number;
+  refund: number;              // naqd qaytarilgan (cur da), qolgani qarzdan ayriladi
+  refundMethod?: PayMethod;
+  note?: string;
+}
+/** Mijozdan to‘lov (nasiya uchun) */
+export interface ClientPay extends Base { clientId: string; cur: Cur; amt: number; method: PayMethod; rate100: number; applyCur: Cur; applyAmt: number; note?: string }
+/** Ta'minotchiga to‘lov */
+export interface SupplierPay extends Base { supplierId: string; cur: Cur; amt: number; method: PayMethod; rate100: number; applyCur: Cur; applyAmt: number; note?: string }
+export interface Expense extends Base { cat: string; cur: Cur; amt: number; method: PayMethod; rate100: number; note?: string }
+/** Davomat: kunbay hodimlar uchun */
+export interface Attendance extends Base { day: string; empId: string; part: number } // 1 — to‘liq, 0.5 — yarim, 0 — kelmadi
+export type SalaryKind = 'avans' | 'oylik' | 'bonus' | 'jarima';
+export interface SalaryPay extends Base { empId: string; kind: SalaryKind; amt: number; method: PayMethod; note?: string }
+/** Ombor tuzatish (sanoq) */
+export interface Adjust extends Base { productId?: string; loadId?: string; dona?: number; vol?: number; reason: string }
+export interface LogDoc extends Base { kind: string; text: string; col?: string; docId?: string; prev?: any; next?: any }
+
+/** Kassa amali: naqd ↔ bank, egasi oldi/qo‘ydi */
+export type Till = 'cash' | 'bank' | 'owner';
+export interface Transfer extends Base { from: Till; to: Till; cur: Cur; amt: number; note?: string }
+/** Kassani sanash: hisob bo‘yicha va haqiqatda */
+export interface CashCount extends Base { till: 'cash' | 'bank'; cur: Cur; expected: number; counted: number; diff: number; note?: string }
+/** Audit natijasi (kun bo‘yicha) */
+export interface AuditRun extends Base { day: string; status: 'ok' | 'warn' | 'critical'; checks: number; found: number; totals: Record<string, number>; closing: Record<string, number>; manual?: boolean }
+/** Nomuvofiqlik */
+export type Severity = 'critical' | 'warn';
+export interface Issue extends Base { code: string; severity: Severity; title: string; text: string; diff?: string; refs: string[]; day?: string; status: 'open' | 'resolved'; seenAt: number; gone?: boolean; resolvedBy?: string; resolvedByName?: string; resolvedAt?: number; resolveNote?: string }
+
+export interface DB {
+  settings: Settings[];
+  rates: Rate[];
+  products: Product[];
+  machines: Machine[];
+  suppliers: Supplier[];
+  clients: Client[];
+  employees: Employee[];
+  loads: Load[];
+  batches: Batch[];
+  outputs: Output[];
+  sales: Sale[];
+  returns: Return[];
+  clientPays: ClientPay[];
+  supplierPays: SupplierPay[];
+  expenses: Expense[];
+  attendance: Attendance[];
+  salaryPays: SalaryPay[];
+  adjusts: Adjust[];
+  log: LogDoc[];
+  users: UserDoc[];
+  devices: DeviceDoc[];
+  transfers: Transfer[];
+  cashCounts: CashCount[];
+  audits: AuditRun[];
+  issues: Issue[];
+}
+export type Col = keyof DB;
+export const COLS: Col[] = ['settings', 'rates', 'products', 'machines', 'suppliers', 'clients', 'employees', 'loads', 'batches', 'outputs', 'sales', 'returns', 'clientPays', 'supplierPays', 'expenses', 'attendance', 'salaryPays', 'adjusts', 'log', 'users', 'devices', 'transfers', 'cashCounts', 'audits', 'issues'];
