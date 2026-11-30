@@ -44,7 +44,17 @@ Pul butun sonda saqlanadi (so‘m, sent), hajm — mm³ da, uzunlik — mm da. K
 
 ## Domen
 
-Repo ildiziga `CNAME` fayli (bitta qatorda domen, masalan `hisob.misol.uz`) qo‘shiladi. Domen DNS ida: `CNAME` yozuvi → `muhammadsodiq417-oss.github.io` (asosiy domen bo‘lsa — GitHub Pages IP manzillariga `A` yozuvlari). Keyin GitHub → Settings → Pages → Custom domain va **Enforce HTTPS**.
+**Bepul alohida domen (asosiy manzil): `<loyiha>.web.app`** — Firebase Hosting, Spark (bepul) tarifida.
+
+1. Firebase konsoli → **Build → Hosting → Get started** (oxirigacha *Next/Continue*). Shunda `<loyiha>.web.app` sayti yaratiladi.
+2. console.cloud.google.com/iam-admin/serviceaccounts → shu loyiha → **Create service account** (nomi `github-deploy`) → rollar: **Firebase Hosting Admin** va **API Keys Viewer** → Done.
+3. Yaratilgan hisob → **Keys → Add key → Create new key → JSON**. Fayl kompyuterga tushadi.
+4. GitHub repo → **Settings → Secrets and variables → Actions → New repository secret**: nomi `FIREBASE_SERVICE_ACCOUNT`, qiymati — JSON faylning to‘liq matni. Faylni hech kimga yubormang va keyin kompyuterdan o‘chiring.
+5. Actions → oxirgi ishga tushirish → **Re-run all jobs**. Hamma test o‘tsa, ilova `https://<loyiha>.web.app` ga joylanadi. Siri bo‘lmasa bu qadam o‘tkazib yuboriladi.
+
+GitHub Pages manzili (`muhammadsodiq417-oss.github.io/yogochtaxtamahsulotlari`) zaxira sifatida ishlashda davom etadi. Ikki manzil brauzerda alohida hisoblanadi: bittasida kiritilgan oflayn (hali yuborilmagan) yozuvlar ikkinchisida ko‘rinmaydi, server ulangach ikkalasi bir xil bazani ko‘radi.
+
+**Pullik domen bo‘lsa:** Repo ildiziga `CNAME` fayli (bitta qatorda domen, masalan `hisob.misol.uz`) qo‘shiladi. Domen DNS ida: `CNAME` yozuvi → `muhammadsodiq417-oss.github.io` (asosiy domen bo‘lsa — GitHub Pages IP manzillariga `A` yozuvlari). Keyin GitHub → Settings → Pages → Custom domain va **Enforce HTTPS**.
 
 ## Dasturchi uchun
 

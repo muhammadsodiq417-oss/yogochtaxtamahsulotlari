@@ -16,6 +16,8 @@ jobs:
   test-and-deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      HAS_FB_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -62,3 +64,24 @@ jobs:
           publish_dir: ./dist
           publish_branch: gh-pages
           force_orphan: true
+
+      # Bepul alohida domen: <loyiha>.web.app (Firebase Hosting).
+      # FIREBASE_SERVICE_ACCOUNT siri qo‘shilmaguncha bu qadamlar o‘tkazib yuboriladi.
+      - name: Firebase loyiha nomini aniqlash
+        id: fbp
+        if: ${{ env.HAS_FB_SA == 'true' }}
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          PID="$(printf '%s' "$SA" | jq -r '.project_id // empty')"
+          if [ -z "$PID" ]; then echo "FIREBASE_SERVICE_ACCOUNT siri JSON kalit emas (project_id topilmadi)"; exit 1; fi
+          echo "id=$PID" >> "$GITHUB_OUTPUT"
+          echo "Firebase loyiha: $PID → https://$PID.web.app"
+
+      - name: Firebase Hosting'ga joylash (faqat hamma test o‘tsa)
+        if: ${{ env.HAS_FB_SA == 'true' }}
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ${{ steps.fbp.outputs.id }}
+          channelId: live
