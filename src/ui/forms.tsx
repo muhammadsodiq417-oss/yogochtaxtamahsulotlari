@@ -7,11 +7,11 @@ import { db, put, update } from '../data/store';
 import { session, role, logEvent, createUser, changeOwnPassword, isServer, setLocalPassword } from '../data/auth';
 import { can, isBoss } from '../data/perm';
 import { settings, rate, maps, activeProducts, activeMachines, activeEmployees, fmtBal } from './hooks';
-import { loadStats, batchStats, productStock, clientBalances, supplierBalances, live, productPiece } from '../domain/calc';
+import { loadStats, batchStats, productStock, clientBalances, supplierBalances, live, productPiece, qtyFrom, exactVol, lineOf, planFromRecipe, recipeShare, orderStats, visibleOrders, rawLabel } from '../domain/calc';
 import { convert, fmtAmt, fmtDona, fmtInt, fmtLen, fmtRate, fmtVol, fmtScaled, M3, mulDivRound, type Cur } from '../lib/num';
 import { fmtDateTime, fmtRel, toLocalInput, fromLocalInput, dayKey, toDateInput, fromDateInput, fmtLong } from '../lib/dates';
 import { gostVolume } from '../lib/gost';
-import { PAY_LABEL, ROLE_LABEL, type PayMethod, type Role, type SalaryKind, type PayType, type PieceBasis, type SellUnit, type LoadRow } from '../data/types';
+import { PAY_LABEL, ROLE_LABEL, type PayMethod, type Role, type SalaryKind, type PayType, type PieceBasis, type SellUnit, type LoadRow, type Product, type OrderLine, type RecipeOut } from '../data/types';
 import { go } from './router';
 
 const PAYS: [PayMethod, string][] = Object.entries(PAY_LABEL) as any;
@@ -49,15 +49,28 @@ function RateForm() {
 }
 
 /* ---------- Arraga berish (partiya) ---------- */
-function BatchForm() {
+function BatchForm({ orderId }: { orderId?: string }) {
   const me = session.value!;
   const st = loadStats(db.value);
   const loads = [...st.values()].filter((s) => s.restVol > 0 && s.restCount > 0).sort((a, b) => b.load.at - a.load.at);
   const machines = activeMachines.value.filter((m) => !me.machineIds?.length || me.machineIds.includes(m.id));
-  const [loadId, setLoadId] = useState(loads[0]?.load.id || '');
-  const [machineId, setMachineId] = useState(machines[0]?.id || '');
+  const ost = orderStats(db.value);
+  const orders = visibleOrders([...ost.values()].filter((x) => x.order.status === 'open' && st.get(x.order.loadId)?.restCount).map((x) => x.order), { role: role.value, empId: me.empId, machineIds: me.machineIds });
+  const o0 = orderId ? ost.get(orderId)?.order : undefined;
+  const [oid, setOid] = useState(o0?.id || '');
+  const [loadId, setLoadId] = useState(o0?.loadId || loads[0]?.load.id || '');
+  const [machineId, setMachineId] = useState((o0?.machineId && machines.some((m) => m.id === o0.machineId) ? o0.machineId : '') || machines[0]?.id || '');
   const emps = activeEmployees.value;
-  const [workers, setWorkers] = useState<string[]>(me.empId ? [me.empId] : []);
+  const [workers, setWorkers] = useState<string[]>(o0?.workers.length ? o0.workers : me.empId ? [me.empId] : []);
+  const ord = oid ? ost.get(oid) : undefined;
+  const pickOrder = (id: string) => {
+    setOid(id);
+    const o = ost.get(id)?.order;
+    if (!o) return;
+    setLoadId(o.loadId); setPick({}); setManVol(null);
+    if (o.machineId && machines.some((m) => m.id === o.machineId)) setMachineId(o.machineId);
+    if (o.workers.length) setWorkers(o.workers);
+  };
   const s = st.get(loadId);
   const [pick, setPick] = useState<Record<number, number>>({});
   const [count, setCount] = useState(1);
@@ -70,15 +83,26 @@ function BatchForm() {
   const avg = s && s.load.count ? Math.round(s.load.vol / s.load.count) : 0;
   const vol = gost ? rows.reduce((a, r) => a + r.vol, 0) : (manVol ?? avg * count);
   const err = !s ? 'Yuk tanlang' : !machineId ? 'Stanok tanlang' : n <= 0 ? 'G‘o‘la sonini kiriting' : n > s.restCount ? `Omborda ${s.restCount} ta g‘o‘la qolgan` : vol <= 0 ? 'Hajm noto‘g‘ri' : vol > s.restVol ? `Omborda ${fmtVol(s.restVol)} qolgan` : !workers.length ? 'Arrachini tanlang' : '';
+  const orderLeft = ord ? Math.max(0, ord.order.inVol - ord.givenVol) : 0;
   const save = () => run(async () => {
     if (err) throw new Error(err);
-    await put('batches', { at, loadId, machineId, workers, rows, count: n, vol, status: 'open' });
+    await put('batches', { at, loadId, machineId, workers, rows, count: n, vol, status: 'open', ...(oid ? { orderId: oid } : {}) });
     toast(`Arraga berildi: ${n} g‘o‘la, ${fmtVol(vol)}`); closeDialog();
   });
   if (!loads.length) return <Sheet title="Arraga berish" onClose={closeDialog}><div class="empty"><b>Omborda g‘o‘la yo‘q</b><span>Avval yuk qabul qiling.</span>{can(role.value, 'loads') && <button class="btn pri" onClick={() => { closeDialog(); go('loads/new'); }}>Yuk qabul qilish</button>}</div></Sheet>;
+  const lm = maps.value.loads;
   return (
     <Sheet title="G‘o‘lani arraga berish" onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} label="Arraga berish" />}>
-      <Field label="Qaysi yukdan"><Select value={loadId} onChange={(v) => { setLoadId(v); setPick({}); setManVol(null); }} options={loads.map((x) => [x.load.id, `${fmtDateTime(x.load.at)}, ${maps.value.suppliers.get(x.load.supplierId)?.name || ''}: qoldi ${fmtVol(x.restVol)}, ${x.restCount} ta`])} /></Field>
+      {orders.length > 0 && <Field label="Buyruq bo‘yicha"><Select value={oid} onChange={(v) => (v ? pickOrder(v) : setOid(''))} placeholder="Buyruqsiz" options={orders.map((o) => [o.id, `${o.raw || rawLabel(lm.get(o.loadId))}: ${fmtVol(o.inVol)} → ${o.lines.map((l) => maps.value.products.get(l.productId)?.name || '').join(' + ')}`])} /></Field>}
+      {ord ? (
+        <div class="io io-in">
+          <span class="small muted">Xom yog‘och</span>
+          <b>{rawLabel(s?.load, s?.restRows)}</b>
+          <span class="small">Buyruq: {fmtVol(ord.order.inVol)}, berildi {fmtVol(ord.givenVol)}, qoldi <b>{fmtVol(orderLeft)}</b></span>
+        </div>
+      ) : (
+        <Field label="Qaysi yukdan"><Select value={loadId} onChange={(v) => { setLoadId(v); setPick({}); setManVol(null); }} options={loads.map((x) => [x.load.id, `${rawLabel(x.load, x.restRows)} · ${maps.value.suppliers.get(x.load.supplierId)?.name || ''} · qoldi ${fmtVol(x.restVol)}, ${x.restCount} ta`])} /></Field>
+      )}
       <Field label="Stanok"><Seg value={machineId} onChange={setMachineId} options={machines.map((m) => [m.id, m.name])} /></Field>
       <Field label="Arrachilar" hint="Ishbay haqi tanlanganlar o‘rtasida teng bo‘linadi">
         <div class="row" style="gap:6px">{emps.map((e) => { const on = workers.includes(e.id); return <button type="button" key={e.id} class={'chip ' + (on ? 'saw' : 'neutral')} style="height:38px;padding:0 14px;cursor:pointer;border:0" aria-pressed={on} onClick={() => setWorkers(on ? workers.filter((x) => x !== e.id) : [...workers, e.id])}>{on && <Icon name="check" size={14} />}{e.name}</button>; })}{!emps.length && <span class="muted small">Hodimlar bo‘limida arrachilarni qo‘shing</span>}</div>
@@ -103,6 +127,7 @@ function BatchForm() {
       <When value={at} onChange={setAt} />
       <div class="panel tint row between"><span>{n} ta g‘o‘la</span><b class="big" style="font-size:28px">{fmtVol(vol)}</b></div>
       {err && n > 0 && <div class="alert">{err}</div>}
+      {!err && ord && vol > orderLeft && <div class="alert warn">Buyruqdagidan {fmtVol(vol - orderLeft, 3)} ko‘p berilyapti. Kerak bo‘lsa saqlashingiz mumkin.</div>}
     </Sheet>
   );
 }
@@ -114,12 +139,17 @@ function OutputForm({ batchId }: { batchId?: string }) {
   const open = live(db.value.batches).filter((b) => b.status === 'open' && (!me.machineIds?.length || me.machineIds.includes(b.machineId))).sort((a, b) => b.at - a.at);
   const [bid, setBid] = useState(batchId || open[0]?.id || '');
   const prods = activeProducts.value;
-  const [pid, setPid] = useState(prods[0]?.id || '');
+  const ost = orderStats(db.value);
+  const orderOf = (id: string) => { const ob = bst.get(id)?.batch.orderId; return ob ? ost.get(ob) : undefined; };
+  const firstPlan = (id: string) => { const os = orderOf(id); return (os?.lines.find((l) => !l.done) || os?.lines[0])?.line.productId; };
+  const [pid, setPid] = useState(firstPlan(bid) || prods[0]?.id || '');
   const [dona, setDona] = useState(0);
   const [close, setClose] = useState(false);
   const [at, setAt] = useState(Date.now());
   const [busy, run] = useBusy();
   const b = bst.get(bid);
+  const os = orderOf(bid);
+  const planLine = os?.lines.find((l) => l.line.productId === pid);
   const p = maps.value.products.get(pid);
   const vol = p ? dona * productPiece(p) : 0;
   const after = b ? b.outVol + vol : 0;
@@ -135,9 +165,23 @@ function OutputForm({ batchId }: { batchId?: string }) {
   if (!prods.length) return <Sheet title="Tayyor mahsulot" onClose={closeDialog}><div class="empty"><b>Mahsulotlar ro‘yxati bo‘sh</b><span>Sozlamalarda taxta, brus kabi mahsulotlarni o‘lchami bilan qo‘shing.</span>{isBoss(role.value) && <button class="btn pri" onClick={() => openDialog('product')}>Mahsulot qo‘shish</button>}</div></Sheet>;
   return (
     <Sheet title="Tayyor mahsulot kiritish" onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} label="Kiritish" />}>
-      <Field label="Partiya (stanok)"><Select value={bid} onChange={setBid} options={open.map((x) => [x.id, `${maps.value.machines.get(x.machineId)?.name || 'Stanok'}: ${x.count} g‘o‘la, ${fmtVol(x.vol)}, ${fmtRel(x.at)}`])} /></Field>
+      <Field label="Partiya (stanok)"><Select value={bid} onChange={(v) => { setBid(v); const fp = firstPlan(v); if (fp) setPid(fp); }} options={open.map((x) => [x.id, `${maps.value.machines.get(x.machineId)?.name || 'Stanok'}: ${rawLabel(maps.value.loads.get(x.loadId), x.rows)}, ${x.count} g‘o‘la, ${fmtVol(x.vol)}${x.orderId ? ', buyruq' : ''}`])} /></Field>
       {b && <div class="small muted">Shu partiyadan chiqdi: {fmtVol(b.outVol)} ({b.outDona} dona). Chiqim {Math.round(b.yieldPct * 100)}%.</div>}
+      {os && (
+        <div class="stack" style="gap:6px">
+          <span class="small muted">Buyruqdagi mahsulotlar: bittasini bosing</span>
+          <div class="plan-pick">
+            {os.lines.map((l) => {
+              const pp = maps.value.products.get(l.line.productId);
+              const on = l.line.productId === pid;
+              return <button type="button" key={l.line.productId} class={on ? 'on' : ''} aria-pressed={on} onClick={() => setPid(l.line.productId)}><b>{pp?.name || '—'}</b><span>{l.done ? 'bajarildi' : `qoldi ${fmtInt(l.leftDona)} dona`}</span></button>;
+            })}
+          </div>
+        </div>
+      )}
       <Field label="Mahsulot"><Select value={pid} onChange={setPid} options={prods.map((x) => [x.id, x.name])} /></Field>
+      {planLine && <div class="small">Buyruq: <b>{fmtInt(planLine.line.dona)} dona</b>, chiqdi {fmtInt(planLine.factDona)}, qoldi <b>{fmtInt(planLine.leftDona)}</b></div>}
+      {os && !planLine && p && <div class="alert warn">Bu mahsulot buyruqda yo‘q. Kerak bo‘lsa baribir kiritishingiz mumkin.</div>}
       <Field label="Soni"><Stepper value={dona} onValue={setDona} /></Field>
       {p && <div class="panel tint stack" style="gap:2px"><Kv k="Hajm" v={fmtVol(vol, 3)} /><Kv k="Uzunlik" v={fmtLen(dona * p.l)} /><Kv k="1 dona" v={fmtVol(productPiece(p), 4)} /></div>}
       <When value={at} onChange={setAt} />
@@ -159,6 +203,172 @@ function CloseBatchForm({ batchId }: { batchId: string }) {
       <Kv k="Otxod va qipiq" v={fmtVol(Math.max(0, b.batch.vol - b.outVol))} />
       <Kv k="Chiqim" v={`${Math.round(b.yieldPct * 1000) / 10}%`} />
       {b.outDona === 0 && <div class="alert warn">Bu partiyadan hali tayyor mahsulot kiritilmagan.</div>}
+    </Sheet>
+  );
+}
+
+/* ---------- Mahsulot qatorlari: m³, metr yoki dona bilan qo‘lda kiritish ---------- */
+type LineDraft = { productId: string; unit: SellUnit; qty: number | null };
+const UNITS: [SellUnit, string][] = [['m3', 'm³'], ['metr', 'metr'], ['dona', 'dona']];
+const unitScale = (u: SellUnit) => (u === 'm3' ? 9 : u === 'metr' ? 3 : 0);
+const fmt1 = (x: number) => fmtScaled(Math.round(x * 10), 1, 1, true);
+
+/** Qator hajmi: round — butun donaga (buyruq), aks holda aniq (andoza normasi) */
+function lineCalc(p: Product | undefined, l: LineDraft, round: boolean) {
+  if (!p || !l.qty || l.qty <= 0) return null;
+  const pv = productPiece(p);
+  if (round) { const q = qtyFrom(p, l.unit, l.qty); return { dona: q.dona, vol: q.vol, len: q.len }; }
+  const vol = exactVol(p, l.unit, l.qty);
+  return { dona: pv ? vol / pv : 0, vol, len: p.t * p.w ? vol / (p.t * p.w) : 0 };
+}
+/** Birlik almashtirilganda miqdorni saqlab qolish */
+function reUnit(p: Product | undefined, l: LineDraft, unit: SellUnit, round: boolean): LineDraft {
+  const c = lineCalc(p, l, round);
+  if (!p || !c) return { ...l, unit, qty: null };
+  const qty = unit === 'm3' ? Math.round(c.vol) : unit === 'metr' ? Math.round(c.len) : Math.round(c.dona);
+  return { ...l, unit, qty };
+}
+function LinesEditor({ lines, onChange, base, round, baseLabel }: { lines: LineDraft[]; onChange: (l: LineDraft[]) => void; base: number; round: boolean; baseLabel: string }) {
+  const prods = activeProducts.value;
+  const pm = maps.value.products;
+  const set = (i: number, patch: Partial<LineDraft>) => onChange(lines.map((x, k) => (k === i ? { ...x, ...patch } : x)));
+  return (
+    <div class="stack" style="gap:10px">
+      {lines.map((l, i) => {
+        const p = pm.get(l.productId);
+        const c = lineCalc(p, l, round);
+        return (
+          <div key={i} class="panel line-ed stack" style="gap:8px">
+            <div class="row" style="gap:8px;flex-wrap:nowrap">
+              <span class="ln-no">{i + 1}</span>
+              <div class="grow"><Select value={l.productId} onChange={(v) => set(i, { productId: v })} placeholder="Mahsulotni tanlang" options={prods.map((x) => [x.id, x.name])} /></div>
+              {lines.length > 1 && <button type="button" class="icon-btn" aria-label="Qatorni olib tashlash" onClick={() => onChange(lines.filter((_, k) => k !== i))}><Icon name="close" size={18} /></button>}
+            </div>
+            <div class="grid2">
+              <Seg small value={l.unit} onChange={(u) => set(i, reUnit(p, l, u, round))} options={UNITS} label="O‘lchov birligi" />
+              <NumInput value={l.qty} onValue={(v) => set(i, { qty: v })} scale={unitScale(l.unit)} maxDec={l.unit === 'm3' ? 3 : l.unit === 'metr' ? 2 : 0} unit={l.unit === 'm3' ? 'm³' : l.unit === 'metr' ? 'm' : 'dona'} placeholder="0" />
+            </div>
+            {c && <div class="small muted">= {round ? fmtInt(c.dona) : fmt1(c.dona)} dona · {fmtLen(Math.round(c.len))} · {fmtVol(c.vol, 3)}{base > 0 ? ` · ${baseLabel}ning ${Math.round((c.vol / base) * 1000) / 10}%` : ''}</div>}
+          </div>
+        );
+      })}
+      <button type="button" class="btn sm ghost" onClick={() => onChange([...lines, { productId: '', unit: 'm3', qty: null }])}><Icon name="plus" size={16} />Yana mahsulot</button>
+    </div>
+  );
+}
+const defaultLines = (): LineDraft[] => { const ps = activeProducts.value; return [0, 1].map((k) => ({ productId: ps[k]?.id || '', unit: 'm3' as SellUnit, qty: null })); };
+function linesError(lines: LineDraft[], base: number, round: boolean): string {
+  const pm = maps.value.products;
+  const filled = lines.filter((l) => l.productId && l.qty && l.qty > 0);
+  if (!filled.length) return 'Kamida bitta mahsulot va miqdorini kiriting';
+  if (lines.some((l) => !l.productId && l.qty)) return 'Mahsulotni tanlang';
+  const ids = filled.map((l) => l.productId);
+  if (new Set(ids).size !== ids.length) return 'Bir mahsulot ikki marta yozilgan';
+  const total = filled.reduce((a, l) => a + (lineCalc(pm.get(l.productId), l, round)?.vol || 0), 0);
+  if (round && filled.some((l) => (lineCalc(pm.get(l.productId), l, true)?.dona || 0) < 1)) return 'Miqdor 1 donadan kam chiqdi';
+  if (base > 0 && total > base) return `Chiqadigan mahsulot (${fmtVol(total, 3)}) xom yog‘ochdan (${fmtVol(base, 3)}) ko‘p bo‘lishi mumkin emas`;
+  return '';
+}
+
+/* ---------- Andoza: 1 m³ xom yog‘ochdan nima chiqadi ---------- */
+function RecipeForm({ id }: { id?: string }) {
+  const cur = id ? db.value.recipes.find((x) => x.id === id) : null;
+  const pm = maps.value.products;
+  const [species, setSpecies] = useState(cur?.species || settings.value.species?.[0] || '');
+  const [lines, setLines] = useState<LineDraft[]>(cur ? cur.outs.map((o) => ({ productId: o.productId, unit: o.unit, qty: o.qty })) : defaultLines());
+  const [name, setName] = useState(cur?.name || '');
+  const [busy, run] = useBusy();
+  const filled = lines.filter((l) => l.productId && l.qty && l.qty > 0);
+  const auto = `${species || 'Yog‘och'} → ${filled.map((l) => (pm.get(l.productId)?.name || '').split(' ')[0]).join(' + ') || '…'}`;
+  const total = filled.reduce((a, l) => a + (lineCalc(pm.get(l.productId), l, false)?.vol || 0), 0);
+  const err = linesError(lines, M3, false) || (!id && db.value.recipes.some((r) => !r.del && r.name === (name.trim() || auto)) ? 'Bu nomli andoza bor' : '');
+  const save = () => run(async () => {
+    if (err) throw new Error(err);
+    const outs: RecipeOut[] = filled.map((l) => ({ productId: l.productId, unit: l.unit, qty: l.qty!, per: Math.round(lineCalc(pm.get(l.productId), l, false)!.vol) }));
+    const data = { name: name.trim() || auto, species, outs, active: true };
+    if (id) await update('recipes', id, data); else await put('recipes', data);
+    await logEvent('andoza', `Andoza: ${data.name} (${fmtScaled(Math.round(recipeShare(outs) * 1000), 1, 1, true)}% chiqim)`);
+    toast('Andoza saqlandi'); closeDialog();
+  });
+  return (
+    <Sheet title={id ? 'Andozani tahrirlash' : 'Yangi andoza'} onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} />}>
+      <p class="small muted" style="margin:0">Bir marta yozib qo‘ying: <b>1 m³ xom yog‘ochdan</b> qaysi mahsulot qancha chiqadi. Buyruq berganda shu andoza bo‘yicha o‘zi hisoblanadi.</p>
+      <Field label="Yog‘och turi"><Select value={species} onChange={setSpecies} placeholder="Har qanday" options={(settings.value.species || []).map((s) => [s, s])} /></Field>
+      <div class="muted small">1 m³ xom yog‘ochdan chiqadi:</div>
+      <LinesEditor lines={lines} onChange={setLines} base={M3} round={false} baseLabel="1 m³" />
+      <div class="panel tint stack" style="gap:2px">
+        <Kv k="Tayyor mahsulot" v={`${fmtVol(total, 3)} (${Math.round((total / M3) * 1000) / 10}%)`} />
+        <Kv k="Otxod va qipiq" v={fmtVol(Math.max(0, M3 - total), 3)} />
+      </div>
+      <Field label="Andoza nomi" hint={`Bo‘sh qoldirilsa: ${auto}`}><input class="inp" value={name} placeholder={auto} onInput={(e) => setName((e.target as HTMLInputElement).value)} /></Field>
+      {err && filled.length > 0 && <div class="alert">{err}</div>}
+    </Sheet>
+  );
+}
+
+/* ---------- Arrachiga buyruq ---------- */
+function OrderForm({ loadId: load0 }: { loadId?: string }) {
+  const st = loadStats(db.value);
+  const ost = orderStats(db.value);
+  const loads = [...st.values()].filter((s) => s.restVol > 0 && s.restCount > 0).sort((a, b) => b.load.at - a.load.at);
+  const pm = maps.value.products;
+  const recipes = live(db.value.recipes).filter((r) => r.active);
+  const machines = activeMachines.value;
+  const emps = activeEmployees.value;
+  const reserved = (lid: string) => [...ost.values()].filter((x) => x.order.loadId === lid && x.order.status === 'open').reduce((a, x) => a + Math.max(0, x.order.inVol - x.givenVol), 0);
+  const freeOf = (lid: string) => { const s = st.get(lid); return s ? Math.max(0, s.restVol - reserved(lid)) : 0; };
+  const [loadId, setLoadId] = useState(load0 || loads[0]?.load.id || '');
+  const s = st.get(loadId);
+  const [inVol, setInVol] = useState<number | null>(() => { const f = freeOf(loadId); return f > 0 ? f : s?.restVol ?? null; });
+  const [workers, setWorkers] = useState<string[]>([]);
+  const [machineId, setMachineId] = useState('');
+  const pickRecipe0 = () => { const sp = s?.load.species; return (recipes.find((r) => r.species === sp) || recipes.find((r) => !r.species) || recipes[0])?.id || ''; };
+  const [recipeId, setRecipeId] = useState(pickRecipe0);
+  const fromRecipe = (rid: string, vol: number | null): LineDraft[] => {
+    const r = recipes.find((x) => x.id === rid);
+    if (!r || !vol) return r ? r.outs.map((o) => ({ productId: o.productId, unit: o.unit, qty: null })) : defaultLines();
+    return planFromRecipe(vol, r.outs, pm).map((l) => ({ productId: l.productId, unit: l.unit, qty: l.qty }));
+  };
+  const [lines, setLines] = useState<LineDraft[]>(() => fromRecipe(recipeId, inVol));
+  const [note, setNote] = useState('');
+  const [busy, run] = useBusy();
+  const base = inVol || 0;
+  // Reja butun donada saqlanadi; hajm va metr shu donadan (arrachi dona sanaydi)
+  const plan: OrderLine[] = lines.filter((l) => l.productId && l.qty && l.qty > 0 && pm.get(l.productId)).map((l) => { const p = pm.get(l.productId)!; return lineOf(p, l.unit, lineCalc(p, l, true)!.dona); });
+  const outVol = plan.reduce((a, l) => a + l.vol, 0);
+  const free = freeOf(loadId);
+  const err = !s ? 'Xom yog‘ochni tanlang' : !inVol || inVol <= 0 ? 'Arraga qancha xom yog‘och berilishini kiriting' : inVol > s.restVol ? `Omborda faqat ${fmtVol(s.restVol, 3)} qolgan` : linesError(lines, base, true);
+  const setVol = (v: number | null) => { setInVol(v); if (recipeId) setLines(fromRecipe(recipeId, v)); };
+  const save = () => run(async () => {
+    if (err) throw new Error(err);
+    await put('orders', { loadId, raw: rawLabel(s!.load, s!.restRows), inVol: inVol!, workers, ...(machineId ? { machineId } : {}), ...(recipeId ? { recipeId } : {}), lines: plan, status: 'open', note: note.trim() });
+    const who = workers.map((w) => maps.value.employees.get(w)?.name).filter(Boolean).join(', ') || 'arrachilar';
+    await logEvent('buyruq', `Buyruq (${who}): ${rawLabel(s!.load, s!.restRows)} ${fmtVol(inVol!)} → ${plan.map((l) => `${pm.get(l.productId)?.name} ${fmtInt(l.dona)} dona`).join(', ')}`);
+    toast('Buyruq berildi'); closeDialog();
+  });
+  if (!loads.length) return <Sheet title="Arrachiga buyruq" onClose={closeDialog}><div class="empty"><b>Omborda xom yog‘och yo‘q</b><span>Avval yuk qabul qiling.</span>{can(role.value, 'loads') && <button class="btn pri" onClick={() => { closeDialog(); go('loads/new'); }}>Yuk qabul qilish</button>}</div></Sheet>;
+  if (!activeProducts.value.length) return <Sheet title="Arrachiga buyruq" onClose={closeDialog}><div class="empty"><b>Mahsulotlar ro‘yxati bo‘sh</b><span>Avval taxta, brus kabi mahsulotlarni o‘lchami bilan qo‘shing.</span><button class="btn pri" onClick={() => openDialog('product')}>Mahsulot qo‘shish</button></div></Sheet>;
+  return (
+    <Sheet title="Arrachiga buyruq" onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} label="Buyruq berish" />}>
+      <Field label="1. Qaysi xom yog‘ochdan"><Select value={loadId} onChange={(v) => { setLoadId(v); const f = freeOf(v) || st.get(v)?.restVol || null; setInVol(f); const sp = st.get(v)?.load.species; const rid = (recipes.find((r) => r.species === sp) || recipes.find((r) => !r.species))?.id || recipeId; setRecipeId(rid); setLines(fromRecipe(rid, f)); }} options={loads.map((x) => [x.load.id, `${rawLabel(x.load, x.restRows)} · qoldi ${fmtVol(x.restVol)}, ${x.restCount} ta`])} /></Field>
+      <Field label="2. Arraga qancha beriladi" hint={s ? `Omborda ${fmtVol(s.restVol, 3)} (${s.restCount} ta)${free < s.restVol ? `, boshqa buyruqlarga ajratilmagani ${fmtVol(free, 3)}` : ''}` : ''}><NumInput value={inVol} onValue={setVol} scale={9} maxDec={3} unit="m³" /></Field>
+      <Field label="3. Kimga" hint="Tanlanmasa, istalgan arrachi bajaradi">
+        <div class="row" style="gap:6px">{emps.map((e) => { const on = workers.includes(e.id); return <button type="button" key={e.id} class={'chip ' + (on ? 'saw' : 'neutral')} style="height:38px;padding:0 14px;cursor:pointer;border:0" aria-pressed={on} onClick={() => setWorkers(on ? workers.filter((x) => x !== e.id) : [...workers, e.id])}>{on && <Icon name="check" size={14} />}{e.name}</button>; })}{!emps.length && <span class="muted small">Hodimlar bo‘limida arrachilarni qo‘shing</span>}</div>
+      </Field>
+      {machines.length > 1 && <Field label="Stanok"><Seg value={machineId} onChange={setMachineId} options={[['', 'Istalgan'], ...machines.map((m) => [m.id, m.name] as [string, string])]} /></Field>}
+      <Field label="4. Nima chiqishi kerak" hint={recipes.length ? 'Andoza tanlansa, miqdor o‘zi hisoblanadi. Xohlasangiz qo‘lda o‘zgartiring.' : 'Andozalarni Sozlamalar → Mahsulot va stanok bo‘limida yozib qo‘yish mumkin.'}>
+        {recipes.length > 0 && <Select value={recipeId} onChange={(v) => { setRecipeId(v); if (v) setLines(fromRecipe(v, inVol)); }} placeholder="Andozasiz, qo‘lda kiritaman" options={recipes.map((r) => [r.id, `${r.name} (${Math.round(recipeShare(r.outs) * 100)}%)`])} />}
+      </Field>
+      <LinesEditor lines={lines} onChange={(l) => { setLines(l); if (recipeId) setRecipeId(''); }} base={base} round baseLabel="xom yog‘och" />
+      {base > 0 && (
+        <div class="panel tint stack" style="gap:2px">
+          <Kv k="Kiradi (xom yog‘och)" v={fmtVol(base, 3)} />
+          <Kv k="Chiqadi (tayyor mahsulot)" v={`${fmtVol(outVol, 3)} (${Math.round((outVol / base) * 1000) / 10}%)`} />
+          <Kv k="Otxod va qipiq" v={fmtVol(Math.max(0, base - outVol), 3)} />
+        </div>
+      )}
+      <Field label="Izoh"><input class="inp" value={note} placeholder="Masalan: avval brusni chiqaring" onInput={(e) => setNote((e.target as HTMLInputElement).value)} /></Field>
+      {err && (inVol || lines.some((l) => l.qty)) && <div class="alert">{err}</div>}
     </Sheet>
   );
 }
@@ -466,6 +676,7 @@ function Quick() {
   const r = role.value;
   const acts: { icon: string; label: string; on: () => void; show: boolean }[] = [
     { icon: 'truck', label: 'Yuk qabul', on: () => { closeDialog(); go('loads/new'); }, show: can(r, 'loads') },
+    { icon: 'journal', label: 'Arrachiga buyruq', on: () => openDialog('order'), show: can(r, 'orders') },
     { icon: 'saw', label: 'Arraga berish', on: () => openDialog('batch'), show: can(r, 'batches') },
     { icon: 'out', label: 'Tayyor mahsulot', on: () => openDialog('output'), show: can(r, 'outputs') },
     { icon: 'sale', label: 'Sotuv', on: () => { closeDialog(); go('sales/new'); }, show: can(r, 'sales') },
@@ -490,7 +701,9 @@ export function DialogHost() {
   const key = d.name + JSON.stringify(p);
   switch (d.name) {
     case 'rate': return <RateForm key={key} />;
-    case 'batch': return <BatchForm key={key} />;
+    case 'batch': return <BatchForm key={key} {...p} />;
+    case 'order': return <OrderForm key={key} {...p} />;
+    case 'recipe': return <RecipeForm key={key} {...p} />;
     case 'output': return <OutputForm key={key} {...p} />;
     case 'closeBatch': return <CloseBatchForm key={key} {...p} />;
     case 'clientPay': return <PayForm key={key} kind="client" {...p} />;

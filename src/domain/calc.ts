@@ -1,7 +1,7 @@
 /* Biznes hisob-kitoblari. Hamma funksiya "toza": bazadan hisoblaydi, hech narsani o‘zgartirmaydi.
    Bekor qilingan (void) va o‘chirilgan (del) yozuvlar hisobga kirmaydi. */
-import type { DB, Load, Batch, Product, Employee, LoadRow, SellUnit, Base } from '../data/types';
-import { convert, mulDivRound, pieceVol, priceByLen, priceByVol, type Cur } from '../lib/num';
+import type { DB, Load, Batch, Product, Employee, LoadRow, SellUnit, Base, Order, OrderLine, RecipeOut, Role } from '../data/types';
+import { convert, mulDivRound, pieceVol, priceByLen, priceByVol, fmtLen, M3, type Cur } from '../lib/num';
 import { daysInMonth, startOfDay, startOfMonth, startOfNextMonth, DAY } from '../lib/dates';
 
 export const live = <T extends Base>(arr: T[]) => arr.filter((x) => !x.void && !x.del);
@@ -63,6 +63,126 @@ export function batchStats(db: DB): Map<string, BatchStat> {
     s.yieldPct = s.batch.vol ? s.outVol / s.batch.vol : 0;
   }
   return res;
+}
+
+/* ---------- Xom yog‘och: turi va o‘lchami (oddiy so‘z bilan) ---------- */
+/** "Qarag‘ay, 6 m, 26–30 sm". rows berilsa — faqat shu diametrlar */
+export function rawLabel(load: Pick<Load, 'species' | 'len' | 'rows' | 'method'> | undefined, rows?: LoadRow[]): string {
+  if (!load) return 'Xom yog‘och';
+  const parts = [load.species || 'Yog‘och', fmtLen(load.len)];
+  const ds = (rows && rows.length ? rows : load.method === 'gost' ? load.rows : []).filter((r) => r.n > 0).map((r) => r.d);
+  if (ds.length) { const mn = Math.min(...ds), mx = Math.max(...ds); parts.push(mn === mx ? `${mn}\u00a0sm` : `${mn}–${mx}\u00a0sm`); }
+  return parts.join(', ');
+}
+
+/* ---------- Andoza va buyruq ---------- */
+/** Kiritilgan miqdorning aniq hajmi, mm³ (yaxlitlanmaydi): m³ — mm³, metr — mm, dona — dona */
+export function exactVol(p: Pick<Product, 't' | 'w' | 'l'>, unit: SellUnit, value: number): number {
+  if (unit === 'm3') return value;
+  if (unit === 'metr') return p.t * p.w * value;
+  return value * productPiece(p);
+}
+/** Butun donadan buyruq qatori (hajm, metr ham shu donadan) */
+export function lineOf(p: Product, unit: SellUnit, dona: number): OrderLine {
+  const vol = dona * productPiece(p);
+  return { productId: p.id, dona, vol, unit, qty: unit === 'm3' ? vol : unit === 'metr' ? dona * p.l : dona };
+}
+/** Andozadan reja: xom hajm × norma, eng yaqin butun donaga */
+export function planFromRecipe(inVol: number, outs: RecipeOut[], products: Map<string, Product>): OrderLine[] {
+  const res: OrderLine[] = [];
+  for (const o of outs) {
+    const p = products.get(o.productId);
+    if (!p || p.del) continue;
+    const pv = productPiece(p);
+    if (!pv) continue;
+    res.push(lineOf(p, o.unit, mulDivRound(mulDivRound(inVol, o.per, M3), 1, pv)));
+  }
+  return res;
+}
+/** Andoza bo‘yicha chiqim ulushi (0..1) */
+export const recipeShare = (outs: RecipeOut[]) => outs.reduce((a, o) => a + o.per, 0) / M3;
+
+export interface OrderLineStat { line: OrderLine; factDona: number; factVol: number; leftDona: number; done: boolean }
+export interface OrderStat {
+  order: Order; givenVol: number; givenCount: number; openBatches: Batch[];
+  lines: OrderLineStat[]; extra: { productId: string; dona: number; vol: number }[];
+  planVol: number; outVol: number; pct: number; complete: boolean;
+}
+/** Buyruq bajarilishi: reja va haqiqatda chiqqan mahsulot (buyruqqa bog‘langan partiyalar orqali) */
+export function orderStats(db: DB): Map<string, OrderStat> {
+  const res = new Map<string, OrderStat>();
+  for (const o of live(db.orders)) {
+    res.set(o.id, {
+      order: o, givenVol: 0, givenCount: 0, openBatches: [],
+      lines: o.lines.map((l) => ({ line: l, factDona: 0, factVol: 0, leftDona: l.dona, done: false })),
+      extra: [], planVol: o.lines.reduce((a, l) => a + l.vol, 0), outVol: 0, pct: 0, complete: false
+    });
+  }
+  const b2o = new Map<string, string>();
+  for (const b of live(db.batches)) {
+    if (!b.orderId) continue;
+    const s = res.get(b.orderId);
+    if (!s) continue;
+    b2o.set(b.id, b.orderId);
+    s.givenVol += b.vol; s.givenCount += b.count;
+    if (b.status === 'open') s.openBatches.push(b);
+  }
+  for (const out of live(db.outputs)) {
+    const oid = b2o.get(out.batchId);
+    if (!oid) continue;
+    const s = res.get(oid)!;
+    s.outVol += out.vol;
+    const ln = s.lines.find((x) => x.line.productId === out.productId);
+    if (ln) { ln.factDona += out.dona; ln.factVol += out.vol; }
+    else {
+      let x = s.extra.find((e) => e.productId === out.productId);
+      if (!x) { x = { productId: out.productId, dona: 0, vol: 0 }; s.extra.push(x); }
+      x.dona += out.dona; x.vol += out.vol;
+    }
+  }
+  for (const s of res.values()) {
+    let got = 0;
+    for (const ln of s.lines) {
+      ln.leftDona = Math.max(0, ln.line.dona - ln.factDona);
+      ln.done = ln.factDona >= ln.line.dona;
+      got += Math.min(ln.factVol, ln.line.vol);
+    }
+    s.pct = s.planVol ? got / s.planVol : 0;
+    s.complete = s.lines.length > 0 && s.lines.every((l) => l.done);
+  }
+  return res;
+}
+/** Kim qaysi buyruqni ko‘radi: egasi/menejer/omborchi — hammasini; arrachi — o‘ziga va o‘z stanogiga berilganini */
+export function visibleOrders<T extends Pick<Order, 'workers' | 'machineId'>>(orders: T[], me: { role?: Role; empId?: string; machineIds?: string[] }): T[] {
+  if (me.role !== 'arrachi') return orders;
+  return orders.filter((o) =>
+    (!me.empId || !o.workers.length || o.workers.includes(me.empId))
+    && (!me.machineIds?.length || !o.machineId || me.machineIds.includes(o.machineId)));
+}
+
+/* ---------- Arradan nima o‘tdi: kirgan xom yog‘och (turi, o‘lchami) va chiqqan mahsulot (nomi) ---------- */
+export interface FlowIn { label: string; count: number; vol: number }
+export interface FlowOut { productId: string; dona: number; vol: number; len: number }
+export function sawFlow(db: DB, from: number, to: number) {
+  const loads = byId(db.loads), prods = byId(db.products);
+  const ins = new Map<string, FlowIn>();
+  const add = (label: string, count: number, vol: number) => { const x = ins.get(label) || { label, count: 0, vol: 0 }; x.count += count; x.vol += vol; ins.set(label, x); };
+  for (const b of live(db.batches)) {
+    if (b.at < from || b.at > to) continue;
+    const l = loads.get(b.loadId);
+    if (b.rows?.length) for (const r of b.rows) add(rawLabel(l, [r]), r.n, r.vol);
+    else add(rawLabel(l, []), b.count, b.vol);
+  }
+  const outs = new Map<string, FlowOut>();
+  for (const o of live(db.outputs)) {
+    if (o.at < from || o.at > to) continue;
+    const x = outs.get(o.productId) || { productId: o.productId, dona: 0, vol: 0, len: 0 };
+    x.dona += o.dona; x.vol += o.vol; x.len += o.dona * (prods.get(o.productId)?.l || 0);
+    outs.set(o.productId, x);
+  }
+  const inList = [...ins.values()].sort((a, b) => b.vol - a.vol);
+  const outList = [...outs.values()].sort((a, b) => b.vol - a.vol);
+  return { ins: inList, outs: outList, inVol: inList.reduce((a, x) => a + x.vol, 0), inCount: inList.reduce((a, x) => a + x.count, 0), outVol: outList.reduce((a, x) => a + x.vol, 0) };
 }
 
 /* ---------- Tayyor mahsulot qoldig‘i ---------- */

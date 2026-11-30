@@ -21,6 +21,13 @@ Yog‘ochga ishlov berish va uning savdosi uchun web ilova. Telefon va kompyuter
 - **Zaxira.** Har kuni avtomatik (qurilmada 7 kunlik), faylga yuklab olish, SHA-256 nazorat summasi bilan tekshirish va tiklash (tiklash sinovi tugmasi bor).
 - **Brend.** Egasi nomi va logotipini Sozlamalarda o‘zgartiradi.
 
+## Arra sexi: andoza va buyruq
+
+- **Andoza** (Sozlamalar → Mahsulot va stanok yoki Arra sexi → Andoza): bir marta yoziladi — *1 m³ xom yog‘ochdan* qaysi mahsulot qancha chiqadi. Miqdor m³, metr yoki dona bilan qo‘lda kiritiladi; qolgan ikkitasi o‘zi hisoblanadi.
+- **Arrachiga buyruq** (egasi yoki menejer): qaysi xom yog‘ochdan (turi, uzunligi, diametri) qancha arralash va qaysi mahsulotdan necha dona chiqarish. Andoza tanlansa miqdor o‘zi chiqadi, xohlasa qo‘lda o‘zgartiriladi. Chiqadigan mahsulot xom yog‘ochdan ko‘p bo‘lsa saqlanmaydi.
+- **Arrachi** telefonida bosh sahifada va Arra sexida o‘z buyrug‘ini ko‘radi: “G‘o‘la berish” va “Mahsulot kiritish” tugmalari buyruqqa bog‘lanadi, reja va haqiqat (dona bo‘yicha) o‘zi to‘ladi. Arrachi buyruq va andoza bera olmaydi (server qoidalari ham ruxsat bermaydi).
+- **Arradan nima o‘tdi** (bugun / 7 kun / shu oy): arraga kirgan xom yog‘och turi va o‘lchami bo‘yicha, chiqqan mahsulot nomi bo‘yicha (dona, metr, m³). Shu jadvallar Hisobotlar → Ishlab chiqarish va Excel/CSV faylida ham bor.
+
 ## Xavfsizlik
 
 - Kirish faqat login va parol bilan (kamida 8 belgi). 5 marta xato — 15 daqiqa yopiq.
@@ -62,7 +69,7 @@ GitHub Pages manzili (`muhammadsodiq417-oss.github.io/yogochtaxtamahsulotlari`) 
 npm ci
 npm run dev          # ishlab chiqish
 npm run typecheck    # tiplar
-npm test             # 74 ta unit va integratsiya testi
+npm test             # 92 ta unit va integratsiya testi
 npx vite-node tools/gen-rules.ts   # firestore.rules ni yangilash
 npm run build && npx vite preview --port 4173 &
 python3 tests/e2e.py # brauzerda to‘liq sinov (telefon va kompyuter)

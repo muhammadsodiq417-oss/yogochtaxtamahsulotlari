@@ -8,7 +8,7 @@ import { isBoss } from '../data/perm';
 import { settings, rate, initials } from '../ui/hooks';
 import { openDialog } from '../ui/dialog';
 import { theme, setTheme } from '../ui/theme';
-import { live, productPiece } from '../domain/calc';
+import { live, productPiece, recipeShare } from '../domain/calc';
 import { fmtAmt, fmtRate, fmtVol, fmtScaled, fmtLen } from '../lib/num';
 import { fmtDateTime, fmtRel } from '../lib/dates';
 import { ROLE_LABEL } from '../data/types';
@@ -78,12 +78,23 @@ function Catalog() {
   const s = settings.value;
   const prods = live(d.products);
   const machines = live(d.machines);
-  const toggle = async (col: 'products' | 'machines', id: string, active: boolean) => { await update(col, id, { active }); };
+  const recipes = live(d.recipes);
+  const toggle =async (col: 'products' | 'machines', id: string, active: boolean) => { await update(col, id, { active }); };
   return (
     <>
       <section class="stack" style="gap:8px">
         <div class="sec-h"><h2>Mahsulotlar</h2><button class="btn pri sm" onClick={() => openDialog('product')}><Icon name="plus" size={18} />Mahsulot</button></div>
         {prods.length ? <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nomi</th><th class="r">1 dona</th><th class="r">Narx</th><th /></tr></thead><tbody>{prods.map((p) => <tr key={p.id}><td><b style={p.active ? '' : 'color:var(--ink-3)'}>{p.name}</b><div class="small muted">{p.species}, {fmtLen(p.l)}</div></td><td class="r">{fmtVol(productPiece(p), 4)}</td><td class="r">{fmtAmt(p.cur, p.price)} / {p.unit === 'm3' ? 'm³' : p.unit}</td><td class="r nowrap"><button class="icon-btn" aria-label="Tahrirlash" onClick={() => openDialog('product', { id: p.id })}><Icon name="edit" size={18} /></button><button class="btn sm ghost" onClick={() => toggle('products', p.id, !p.active)}>{p.active ? 'Yashirish' : 'Qaytarish'}</button></td></tr>)}</tbody></table></div> : <Empty title="Mahsulot yo‘q" text="Taxta, brus, reyka kabi mahsulotlarni o‘lchami (mm) bilan qo‘shing: m³, metr va dona o‘zi hisoblanadi." />}
+      </section>
+      <section class="stack" style="gap:8px">
+        <div class="sec-h"><h2>Andozalar: xom yog‘ochdan nima chiqadi</h2><button class="btn sm" onClick={() => openDialog('recipe')}><Icon name="plus" size={18} />Andoza</button></div>
+        {recipes.length ? recipes.map((rc) => (
+          <div key={rc.id} class="li" style="cursor:default">
+            <span class="t" style={rc.active ? '' : 'color:var(--ink-3)'}>{rc.name}</span>
+            <span class="v"><button class="icon-btn" aria-label="Tahrirlash" onClick={() => openDialog('recipe', { id: rc.id })}><Icon name="edit" size={18} /></button><button class="btn sm ghost" onClick={() => update('recipes', rc.id, { active: !rc.active })}>{rc.active ? 'Yashirish' : 'Qaytarish'}</button></span>
+            <span class="s">1 m³ dan: {rc.outs.map((o) => `${d.products.find((p) => p.id === o.productId)?.name || '—'} ${fmtVol(o.per, 3)}`).join(' + ')} · {Math.round(recipeShare(rc.outs) * 1000) / 10}%</span>
+          </div>
+        )) : <Empty title="Andoza yo‘q" text="Masalan: 1 m³ qarag‘ay g‘o‘ladan 0,40 m³ taxta va 0,20 m³ brus chiqadi. Bir marta yozing — arrachiga buyruq berganda miqdor o‘zi hisoblanadi." />}
       </section>
       <section class="stack" style="gap:8px">
         <div class="sec-h"><h2>Stanoklar</h2><button class="btn sm" onClick={() => openDialog('machine')}><Icon name="plus" size={18} />Stanok</button></div>

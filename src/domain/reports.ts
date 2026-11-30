@@ -1,7 +1,7 @@
 /* Hisobot jadvallari: ekranda ko‘rsatish va Excel/CSV/PDF ga chiqarish uchun bitta manba */
 import type { DB } from '../data/types';
 import { PAY_LABEL } from '../data/types';
-import { live, byId, payroll, productStock, clientBalances, supplierBalances, loadStats, cashflow, currentRate, productPiece, balToUZS } from './calc';
+import { live, byId, payroll, productStock, clientBalances, supplierBalances, loadStats, cashflow, currentRate, productPiece, balToUZS, sawFlow, orderStats, rawLabel } from './calc';
 import { profit, tills, cogs } from './finance';
 import { convert, fmtVol, fmtAmt, fmtLen, fmtInt, fmtScaled, mulDivRound, sum, M3, type Cur } from '../lib/num';
 import { dayKey, fmtDateTime, fmtDate, DAY, startOfDay } from '../lib/dates';
@@ -50,7 +50,18 @@ export function productionReport(db: DB, from: number, to: number): Table[] {
   for (const o of outs) { const x = buckets[bi(o.at)]; if (x) x.out += o.vol; }
   const timeT: Table = { title: hourly ? 'Soat bo‘yicha' : 'Kun bo‘yicha', cols: [hourly ? 'Soat' : 'Sana', 'Arraga berildi', 'Arralandi', 'Tayyor mahsulot'], num: [false, true, true, true], rows: buckets.filter((b) => b.log || b.done || b.out).map((b) => [hourly ? fmtDateTime(b.t) : fmtDate(b.t), v2(b.log), v2(b.done), v2(b.out)]) };
   const loadT: Table = { title: 'Qabul qilingan yuklar', cols: ['Vaqt', 'Ta’minotchi', 'Mashina', 'G‘o‘la', 'm³', 'Summa'], num: [false, false, false, true, true, true], rows: loads.map((l) => [fmtDateTime(l.at), sm.get(l.supplierId)?.name || '', l.truck || '', l.count, v2(l.vol), fmtAmt(l.cur, l.total)]) };
-  return [summary, timeT, prod, mach, loadT];
+  // Arraga kirgan xom yog‘och: turi va o‘lchami bo‘yicha
+  const fl = sawFlow(db, from, to);
+  const rawT: Table = { title: 'Arraga kirgan xom yog‘och (turi va o‘lchami)', cols: ['Turi va o‘lchami', 'Soni', 'm³'], num: [false, true, true], rows: fl.ins.map((x) => [x.label, fmtInt(x.count), v2(x.vol)]), foot: ['Jami', fmtInt(fl.inCount), v2(fl.inVol)] };
+  // Buyruqlar: reja va bajarilishi (davrda berilgan)
+  const lm = byId(db.loads);
+  const ordRows: Cell[][] = [];
+  for (const s of orderStats(db).values()) {
+    if (!inR(s.order.at)) continue;
+    for (const ln of s.lines) ordRows.push([fmtDateTime(s.order.at), s.order.raw || rawLabel(lm.get(s.order.loadId)), v2(s.order.inVol), pm.get(ln.line.productId)?.name || '—', fmtInt(ln.line.dona), fmtInt(ln.factDona), s.order.status === 'done' ? 'yopilgan' : s.complete ? 'bajarildi' : 'jarayonda']);
+  }
+  const ordT: Table = { title: 'Arrachilarga buyruqlar', cols: ['Vaqt', 'Xom yog‘och', 'Kiradi, m³', 'Mahsulot', 'Reja, dona', 'Chiqdi, dona', 'Holati'], num: [false, false, true, false, true, true, false], rows: ordRows };
+  return [summary, timeT, rawT, prod, ordT, mach, loadT];
 }
 
 export function salesReport(db: DB, from: number, to: number): Table[] {

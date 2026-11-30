@@ -4,11 +4,11 @@ import { Wall, HourBars } from '../ui/wall';
 import { Count, Seg, Empty } from '../ui/kit';
 import { Icon } from '../ui/icons';
 import { db } from '../data/store';
-import { role } from '../data/auth';
+import { role, session } from '../data/auth';
 import { can, isBoss } from '../data/perm';
 import { rate, maps, fmtBal } from '../ui/hooks';
 import { openDialog } from '../ui/dialog';
-import { loadStats, hourly, live, productStock, clientBalances, supplierBalances, balToUZS, overdue, batchStats } from '../domain/calc';
+import { loadStats, hourly, live, productStock, clientBalances, supplierBalances, balToUZS, overdue, batchStats, orderStats, visibleOrders, rawLabel } from '../domain/calc';
 import { fmtVol, fmtUZS, fmtInt, fmtLen, fmtScaled, mulDivRound, convert, sum, pct } from '../lib/num';
 import { startOfDay, DAY, fmtLong, fmtTime, fmtRel, dayKey } from '../lib/dates';
 import { go } from '../ui/router';
@@ -110,6 +110,8 @@ export function Home() {
         </div>
       </section>
 
+      <OrdersStrip />
+
       {(can(r, 'batches') || can(r, 'outputs')) && (
         <div class="row no-print" style="gap:8px">
           {can(r, 'batches') && <button class="btn" onClick={() => openDialog('batch')}><Icon name="saw" size={18} />Arraga berish</button>}
@@ -176,6 +178,29 @@ export function Home() {
 }
 
 /** Admin nazorat paneli: audit holati, kassa, bank, foyda, ombor qiymati, zaxira */
+/** Ochiq buyruqlar: arrachi telefonni ochishi bilan nima qilishini ko‘radi */
+function OrdersStrip() {
+  const r = role.value;
+  const me = session.value;
+  if (!me) return null;
+  const st = [...orderStats(db.value).values()].filter((x) => x.order.status === 'open' && !x.complete);
+  const vis = new Set(visibleOrders(st.map((x) => x.order), { role: r, empId: me.empId, machineIds: me.machineIds }).map((o) => o.id));
+  const list = st.filter((x) => vis.has(x.order.id)).sort((a, b) => a.order.at - b.order.at);
+  if (!list.length) return null;
+  const m = maps.value;
+  return (
+    <section class="stack no-print" style="gap:8px">
+      <div class="sec-h"><h2>{r === 'arrachi' ? 'Sizga buyruq' : 'Ochiq buyruqlar'}: {list.length} ta</h2><button class="btn sm" onClick={() => go('saw')}>Arra sexi</button></div>
+      {list.slice(0, 4).map((x) => (
+        <button key={x.order.id} class="li" onClick={() => go('saw')}>
+          <span class="t">{x.order.raw || rawLabel(m.loads.get(x.order.loadId))}, {fmtVol(x.order.inVol)}</span><span class="v bluec">{Math.round(x.pct * 100)}%</span>
+          <span class="s">→ {x.lines.map((l) => `${m.products.get(l.line.productId)?.name || '—'} ${fmtInt(l.line.dona)} dona`).join(', ')}</span><span class="vs">{fmtRel(x.order.at)}</span>
+        </button>
+      ))}
+    </section>
+  );
+}
+
 function ControlPanel({ day, dEnd }: { day: number; dEnd: number }) {
   const d = db.value;
   const st = auditStatus();

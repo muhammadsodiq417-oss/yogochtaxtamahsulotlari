@@ -77,6 +77,20 @@ describe.runIf(process.env.RULES)('Firestore qoidalari', () => {
     await assertFails(updateDoc(doc(as('seller1'), 'users/seller1'), { role: 'menejer', v: now + 1, sv: serverTimestamp() }));
     await assertSucceeds(updateDoc(doc(as('owner1'), 'users/seller1'), { role: 'menejer', v: now + 1, sv: serverTimestamp() }));
   });
+  it('buyruq va andozani faqat rahbar beradi; arrachi ko‘radi va buyruq bo‘yicha partiya ochadi', async () => {
+    const order = (id: string, by: string) => ({ ...base(id, by), loadId: 'l1', inVol: 520_000_000, workers: [], lines: [{ productId: 'p1', dona: 9, vol: 202_500_000, unit: 'm3', qty: 202_500_000 }], status: 'open', note: '' });
+    await assertFails(setDoc(doc(as('sawyer1'), 'orders/or1'), order('or1', 'sawyer1')));
+    await assertFails(setDoc(doc(as('seller1'), 'orders/or1'), order('or1', 'seller1')));
+    await assertSucceeds(setDoc(doc(as('owner1'), 'orders/or1'), order('or1', 'owner1')));
+    await assertSucceeds(getDoc(doc(as('sawyer1'), 'orders/or1')));
+    await assertFails(updateDoc(doc(as('sawyer1'), 'orders/or1'), { status: 'done', v: now + 1, sv: serverTimestamp(), dev: 'd1' }));
+    await assertSucceeds(updateDoc(doc(as('owner1'), 'orders/or1'), { status: 'done', v: now + 1, sv: serverTimestamp(), dev: 'd1' }));
+    await assertFails(deleteDoc(doc(as('owner1'), 'orders/or1')));
+    await assertFails(setDoc(doc(as('sawyer1'), 'recipes/rc1'), { ...base('rc1', 'sawyer1'), name: 'x', outs: [], active: true }));
+    await assertSucceeds(setDoc(doc(as('owner1'), 'recipes/rc1'), { ...base('rc1', 'owner1'), name: 'x', outs: [], active: true }));
+    await assertSucceeds(getDoc(doc(as('sawyer1'), 'recipes/rc1')));
+    await assertSucceeds(setDoc(doc(as('sawyer1'), 'batches/bo1'), { ...base('bo1', 'sawyer1'), loadId: 'l1', machineId: 'm1', workers: [], rows: [], count: 1, vol: 1, status: 'open', orderId: 'or1' }));
+  });
   it('sozlama va kursni faqat rahbar yozadi', async () => {
     await assertFails(setDoc(doc(as('seller1'), 'rates/r1'), { ...base('r1', 'seller1'), rate100: 1 }));
     await assertSucceeds(setDoc(doc(as('owner1'), 'rates/r1'), { ...base('r1', 'owner1'), rate100: 1279000 }));

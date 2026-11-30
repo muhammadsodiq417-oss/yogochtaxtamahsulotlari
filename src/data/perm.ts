@@ -17,7 +17,8 @@ export const READ: Record<Col, Role[]> = {
   expenses: ['egasi', 'menejer', 'sotuvchi'],
   attendance: ['egasi', 'menejer', 'omborchi'],
   salaryPays: BOSS,
-  transfers: BOSS, cashCounts: BOSS, audits: BOSS, issues: BOSS
+  transfers: BOSS, cashCounts: BOSS, audits: BOSS, issues: BOSS,
+  recipes: ALL, orders: ALL
 };
 
 /** Kim yangi yozuv qo‘sha oladi */
@@ -37,11 +38,13 @@ export const WRITE: Record<Col, Role[]> = {
   expenses: ['egasi', 'menejer', 'sotuvchi'],
   attendance: ['egasi', 'menejer', 'omborchi'],
   salaryPays: BOSS,
-  transfers: BOSS, cashCounts: BOSS, audits: BOSS, issues: BOSS
+  transfers: BOSS, cashCounts: BOSS, audits: BOSS, issues: BOSS,
+  // Andoza va buyruqni faqat egasi/menejer beradi; arrachi o‘qiydi va buyruq bo‘yicha partiya ochadi
+  recipes: BOSS, orders: BOSS
 };
 
 /** Yozilgandan keyin o‘zgartirish mumkin bo‘lgan (ma'lumotnoma va holatli) to‘plamlar */
-export const MUTABLE: Col[] = ['settings', 'products', 'machines', 'suppliers', 'clients', 'employees', 'batches', 'users', 'devices', 'attendance', 'audits', 'issues'];
+export const MUTABLE: Col[] = ['settings', 'products', 'machines', 'suppliers', 'clients', 'employees', 'batches', 'users', 'devices', 'attendance', 'audits', 'issues', 'recipes', 'orders'];
 
 export const can = (role: Role | undefined, col: Col, kind: 'read' | 'write' = 'write') => !!role && (kind === 'read' ? READ : WRITE)[col].includes(role);
 export const isBoss = (role?: Role) => role === 'egasi' || role === 'menejer';

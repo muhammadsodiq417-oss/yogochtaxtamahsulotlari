@@ -193,5 +193,17 @@ service cloud.firestore {
       allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']));
       allow delete: if false;
     }
+    match /recipes/{id} {
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi']);
+      allow create: if hasRole(['egasi', 'menejer']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']));
+      allow delete: if false;
+    }
+    match /orders/{id} {
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi']);
+      allow create: if hasRole(['egasi', 'menejer']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']));
+      allow delete: if false;
+    }
   }
 }

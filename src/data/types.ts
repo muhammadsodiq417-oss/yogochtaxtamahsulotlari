@@ -86,6 +86,24 @@ export interface Batch extends Base {
   status: 'open' | 'done';
   doneAt?: number;
   note?: string;
+  orderId?: string;            // qaysi buyruq bo‘yicha (bo‘lsa)
+}
+/** Andoza (chiqish normasi): 1 m³ xom yog‘ochdan qaysi mahsulot qancha chiqadi. Admin qo‘lda kiritadi. */
+export interface RecipeOut { productId: string; per: number; unit: SellUnit; qty: number } // per — 1 m³ xom ashyodan chiqadigan hajm (mm³); unit/qty — qanday kiritilgani
+export interface Recipe extends Base { name: string; species?: string; outs: RecipeOut[]; note?: string; active: boolean }
+/** Arrachiga buyruq: qaysi xom yog‘ochdan qancha arralab, nima chiqarish kerak */
+export interface OrderLine { productId: string; dona: number; vol: number; unit: SellUnit; qty: number } // reja: dona va hajm (mm³); unit/qty — admin qanday kiritgani
+export interface Order extends Base {
+  loadId: string;              // xom yog‘och (qaysi yukdan)
+  raw?: string;                // buyruq paytidagi xom yog‘och turi va o‘lchami (masalan "Qarag‘ay, 6 m, 30 sm")
+  inVol: number;               // arraga beriladigan xom yog‘och, mm³ (qo‘lda)
+  machineId?: string;
+  workers: string[];           // arrachilar (employee id); bo‘sh — hamma arrachi
+  recipeId?: string;
+  lines: OrderLine[];          // nima chiqishi kerak
+  status: 'open' | 'done';
+  doneAt?: number;
+  note?: string;
 }
 /** Arradan chiqqan tayyor mahsulot */
 export interface Output extends Base { batchId: string; machineId: string; productId: string; dona: number; vol: number; workers: string[] }
@@ -170,6 +188,8 @@ export interface DB {
   cashCounts: CashCount[];
   audits: AuditRun[];
   issues: Issue[];
+  recipes: Recipe[];
+  orders: Order[];
 }
 export type Col = keyof DB;
-export const COLS: Col[] = ['settings', 'rates', 'products', 'machines', 'suppliers', 'clients', 'employees', 'loads', 'batches', 'outputs', 'sales', 'returns', 'clientPays', 'supplierPays', 'expenses', 'attendance', 'salaryPays', 'adjusts', 'log', 'users', 'devices', 'transfers', 'cashCounts', 'audits', 'issues'];
+export const COLS: Col[] = ['settings', 'rates', 'products', 'machines', 'suppliers', 'clients', 'employees', 'loads', 'batches', 'outputs', 'sales', 'returns', 'clientPays', 'supplierPays', 'expenses', 'attendance', 'salaryPays', 'adjusts', 'log', 'users', 'devices', 'transfers', 'cashCounts', 'audits', 'issues', 'recipes', 'orders'];

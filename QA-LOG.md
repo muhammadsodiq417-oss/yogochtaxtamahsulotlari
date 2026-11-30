@@ -17,3 +17,6 @@
 | 13 | Excel/CSV eksport (xavfsizlik ko‘rigi) | Mijoz nomi “=…” bilan boshlansa Excel uni formula sifatida bajarishi mumkin edi (CSV injection) | Matn katakchalari =, +, -, @ bilan boshlansa apostrof qo‘shiladi | unit |
 | 14 | Umumiy qurilma (xavfsizlik ko‘rigi) | Server rejimida chiqqandan keyin ham ma’lumot nusxasi qurilmada qoladi | “Chiqish va shu qurilmadagi nusxani o‘chirish” (yuborilmagan yozuv bo‘lsa ruxsat bermaydi) | kod ko‘rigi |
 | 15 | Yuk devori (skrinshot ko‘rigi) | Doiralar har xil o‘lchamda bo‘lgani uchun qatorlar aralashib, “arrada” belgilari pastki qatorga tushib qolardi | Tartib qator raqami bo‘yicha (yuqoridan pastga) | E2E skrinshot |
+| 16 | Arra buyrug‘i (skrinshot ko‘rigi) | Buyruq kartasida xom yog‘och yukning hamma diametri bilan (“26–30 sm”) chiqdi, omborda esa faqat 30 sm qolgan edi | Buyruq berilgan paytdagi qolgan g‘o‘la o‘lchami buyruqqa yoziladi; tanlash ro‘yxatlarida ham faqat qolgan diametrlar | E2E: “26–30” ko‘rinmasligi tekshiriladi |
+| 17 | Arra sexi, kompyuter (skrinshot ko‘rigi) | Bitta buyruq kartasi butun ekran eniga cho‘zilib, o‘qish qiyinlashdi | Kartalar 360 px ustunlarga joylanadi | E2E skrinshot |
+| 18 | Arra sexi (E2E topdi) | Bo‘sh holatdagi “Buyruq berish” tugmasi oyna ichidagi “Buyruq berish” bilan bir xil nomda edi: ekran o‘quvchi uchun chalkash | Bo‘sh holat tugmasi: “Birinchi buyruqni berish” | E2E |
