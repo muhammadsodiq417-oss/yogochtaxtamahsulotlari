@@ -24,6 +24,7 @@ export interface Settings extends Base {
   brandName: string;
   brandLogo?: string;   // data URL (kichraytirilgan)
   species: string[];
+  rawName?: string;        // xom ashyo nomi: "yog‘och" (standart), "g‘o‘la", "brus"…
   expenseCats: string[];
   lockMinutes: number;
   defaultCur: Cur;
@@ -57,15 +58,17 @@ export interface Employee extends Base {
 }
 
 /** Yuk qabul */
-export interface LoadRow { d: number; n: number; vol: number }  // d — sm, vol — jami mm³
+/** Yuk qatori. GOST: d — diametr (sm). O‘lcham bo‘yicha: d — qator raqami, l/w/t — uzunlik/eni/qalinligi (mm).
+    n — soni, vol — jami mm³. Arraga berilgan partiyada ham shu shakl (d bo‘yicha yuk qatoriga bog‘lanadi). */
+export interface LoadRow { d: number; n: number; vol: number; l?: number; w?: number; t?: number }
 export interface Load extends Base {
   supplierId: string;
   truck?: string; driver?: string;
   species: string;
-  len: number;                 // mm
-  method: 'gost' | 'manual';
-  rows: LoadRow[];             // gost usulida
-  count: number;               // g‘o‘lalar soni
+  len: number;                 // mm (o‘lcham usulida eng uzun qator)
+  method: 'gost' | 'manual' | 'size';
+  rows: LoadRow[];             // gost va o‘lcham usulida
+  count: number;               // xom ashyo soni (dona)
   vol: number;                 // mm³
   price: number; cur: Cur;     // 1 m³ narxi
   total: number;               // cur da

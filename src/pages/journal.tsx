@@ -7,6 +7,7 @@ import { PAY_LABEL } from '../data/types';
 import { byId } from '../domain/calc';
 import { fmtAmt, fmtVol, fmtRate } from '../lib/num';
 import { fmtDateTime, dayKey, fmtLong, fmtTime } from '../lib/dates';
+import { raw, Raw } from '../lib/words';
 
 export interface JRow { key: string; t: number; text: string; who: string; col: string; id: string; void?: boolean; kind: string }
 
@@ -18,8 +19,8 @@ export function journal(d: DB): JRow[] {
   const rows: JRow[] = [];
   const who = (x: any) => [x.byName, devs.get(x.dev + '|' + x.by)].filter(Boolean).join(', ');
   const push = (col: Col, x: any, text: string) => rows.push({ key: col + x.id, t: x.ct || x.at, text, who: who(x), col, id: x.id, void: x.void, kind: KIND[col] || col });
-  for (const x of d.loads) push('loads', x, `Yuk qabul qilindi: ${sp.get(x.supplierId)?.name || ''}, ${x.count} g‘o‘la, ${fmtVol(x.vol)}, ${fmtAmt(x.cur, x.total)}`);
-  for (const x of d.batches) push('batches', x, `Arraga berildi: ${ma.get(x.machineId)?.name || ''}, ${x.count} g‘o‘la, ${fmtVol(x.vol)}`);
+  for (const x of d.loads) push('loads', x, `Yuk qabul qilindi: ${sp.get(x.supplierId)?.name || ''}, ${x.count} dona ${raw()}, ${fmtVol(x.vol)}, ${fmtAmt(x.cur, x.total)}`);
+  for (const x of d.batches) push('batches', x, `Arraga berildi: ${ma.get(x.machineId)?.name || ''}, ${x.count} dona, ${fmtVol(x.vol)}`);
   for (const x of d.outputs) push('outputs', x, `Tayyor mahsulot: ${pr.get(x.productId)?.name || ''}, ${x.dona} dona`);
   for (const x of d.sales) push('sales', x, `Sotuv: ${x.clientId ? cl.get(x.clientId)?.name || '' : x.clientName || 'xaridor'}, ${fmtAmt(x.cur, x.total)}${x.debt ? `, ${fmtAmt(x.cur, x.debt)} nasiyaga` : ''}`);
   for (const x of d.returns) push('returns', x, `Qaytarish: ${x.clientId ? cl.get(x.clientId)?.name || '' : 'xaridor'}, ${fmtAmt(x.cur, x.total)}`);
@@ -27,7 +28,7 @@ export function journal(d: DB): JRow[] {
   for (const x of d.supplierPays) push('supplierPays', x, `Ta’minotchiga to‘lov: ${sp.get(x.supplierId)?.name || ''}, ${fmtAmt(x.cur, x.amt)}`);
   for (const x of d.expenses) push('expenses', x, `Harajat: ${x.cat}, ${fmtAmt(x.cur, x.amt)}${x.note ? ` (${x.note})` : ''}`);
   for (const x of d.salaryPays) push('salaryPays', x, `${{ avans: 'Avans', oylik: 'Ish haqi', bonus: 'Bonus', jarima: 'Jarima' }[x.kind]}: ${em.get(x.empId)?.name || ''}, ${fmtAmt('UZS', x.amt)}`);
-  for (const x of d.adjusts) push('adjusts', x, `Ombor tuzatildi: ${x.productId ? pr.get(x.productId)?.name : 'g‘o‘la'}, ${x.dona ?? ''} (${x.reason})`);
+  for (const x of d.adjusts) push('adjusts', x, `Ombor tuzatildi: ${x.productId ? pr.get(x.productId)?.name : raw()}, ${x.dona ?? ''} (${x.reason})`);
   for (const x of d.transfers) push('transfers', x, `Kassa amali: ${fmtAmt(x.cur, x.amt)} ${x.note || ''}`);
   for (const x of d.cashCounts) push('cashCounts', x, `Kassa sanog‘i: farq ${fmtAmt(x.cur, x.diff)}`);
   for (const x of d.rates) push('rates', x, `Kurs: 1 $ = ${fmtRate(x.rate100)} so‘m`);

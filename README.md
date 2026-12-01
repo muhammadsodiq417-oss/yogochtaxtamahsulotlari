@@ -6,7 +6,8 @@ Yog‘ochga ishlov berish va uning savdosi uchun web ilova. Telefon va kompyuter
 
 ## Nimalar bor
 
-- **Yuk qabul.** Ta’minotchidan kelgan yuk mashinasi: g‘o‘lalar diametri va soni bo‘yicha hajm **GOST 2708-75** jadvalidan hisoblanadi (3–6,5 m, 8–80 sm). Boshqa uzunlik yoki xohlasangiz, hajm qo‘lda yoziladi. Narx $ yoki so‘mda, to‘langan qismi, qolgani ta’minotchiga qarz.
+- **Yuk qabul.** Ta’minotchidan kelgan yuk mashinasi. Asosiy usul — **o‘lcham bo‘yicha**: uzunlik (m) × eni (sm) × qalinligi (sm) × soni = hajm m³ o‘zi hisoblanadi; bir yukda bir nechta o‘lcham bo‘lishi mumkin. Dumaloq yog‘och uchun diametr va soni bo‘yicha **GOST 2708-75** jadvali (3–6,5 m, 8–80 sm). Yoki hajm qo‘lda yoziladi. Narx $ yoki so‘mda, to‘langan qismi, qolgani ta’minotchiga qarz.
+- **Xom ashyo nomi.** Standart “yog‘och”; Sozlamalar → Mahsulot va stanok bo‘limida “g‘o‘la”, “brus” va hokazoga o‘zgartiriladi, butun ilovada shu so‘z chiqadi.
 - **Arra sexi.** G‘o‘lani stanokka berish (qaysi yukdan, qaysi diametrdan nechta), arrachilar, tayyor mahsulotni kiritish, partiyani yakunlash. Chiqim foizi, otxod va qipiq avtomatik. Bosh panelda **yuk devori**: arradan o‘tgani, arradagisi va omborda qolgani soatlik oqim bilan.
 - **O‘lchov birliklari.** Mahsulot o‘lchami (mm) bo‘yicha m³, metr va dona bir-biriga aniq aylanadi.
 - **Ombor.** Tayyor mahsulot va g‘o‘la qoldig‘i; har mahsulot harakati: boshlang‘ich + kirim − sotuv + qaytarish ± sanoq = yakuniy. Manfiy qoldiq bloklanadi.
@@ -70,10 +71,10 @@ GitHub Pages manzili (`muhammadsodiq417-oss.github.io/yogochtaxtamahsulotlari`) 
 npm ci
 npm run dev          # ishlab chiqish
 npm run typecheck    # tiplar
-npm test             # 92 ta unit va integratsiya testi
+npm test             # 99 ta unit va integratsiya testi
 npx vite-node tools/gen-rules.ts   # firestore.rules ni yangilash
 VITE_LOCAL_ONLY=1 npm run build && npx vite preview --port 4173 &
-python3 tests/e2e.py # brauzerda to‘liq sinov (telefon va kompyuter)
+python3 tests/e2e.py # brauzerda to‘liq sinov (telefon va kompyuter); boshqa brauzer: CHROME_PATH=/usr/bin/google-chrome
 ```
 
 `main` ga yuborilganda GitHub Actions hamma testni (shu jumladan Firestore qoidalarini emulyatorda) o‘tkazadi va faqat hammasi o‘tsa `gh-pages` ga joylaydi. Topilgan va tuzatilgan xatolar: `QA-LOG.md`.

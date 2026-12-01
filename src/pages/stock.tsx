@@ -12,6 +12,7 @@ import { cogs } from '../domain/finance';
 import { fmtVol, fmtLen, fmtInt, fmtUZS, sum } from '../lib/num';
 import { fmtDateTime, fmtRel, rangeOf } from '../lib/dates';
 import { go, route, back } from '../ui/router';
+import { raw, Raw } from '../lib/words';
 
 type U = 'm3' | 'metr' | 'dona';
 const show = (u: U, dona: number, piece: number, l: number) => u === 'm3' ? fmtVol(dona * piece) : u === 'metr' ? fmtLen(dona * l) : fmtInt(dona) + ' dona';
@@ -58,17 +59,17 @@ export function StockPage() {
       </section>
       <div class="cols">
         <section class="stack" style="gap:8px">
-          <div class="sec-h"><h2>G‘o‘la qoldig‘i</h2><b class="num">{fmtVol(sum(ls.map((s) => s.restVol)))}</b></div>
+          <div class="sec-h"><h2>{Raw()} qoldig‘i</h2><b class="num">{fmtVol(sum(ls.map((s) => s.restVol)))}</b></div>
           {ls.length ? ls.map((s) => (
             <button key={s.load.id} class="li" onClick={() => go('loads/' + s.load.id)}>
               <span class="t">{maps.value.suppliers.get(s.load.supplierId)?.name}, {s.load.species}</span><span class="v">{fmtVol(s.restVol)}</span>
               <span class="s">{fmtRel(s.load.at)}: {s.restCount} ta{s.restRows.length ? ` (${s.restRows.map((x) => `${x.d}×${x.n}`).join(', ')})` : ''}</span>
             </button>
-          )) : <Empty title="Omborda g‘o‘la yo‘q" />}
+          )) : <Empty title={`Omborda ${raw()} yo‘q`} />}
         </section>
         <section class="stack" style="gap:8px">
           <div class="sec-h"><h2>Arrada (jarayonda)</h2><b class="num bluec">{fmtVol(sum(open.map((b) => b.vol)))}</b></div>
-          {open.length ? open.map((b) => <div key={b.id} class="li" style="cursor:default"><span class="t">{maps.value.machines.get(b.machineId)?.name}: {b.count} g‘o‘la</span><span class="v bluec">{fmtVol(b.vol)}</span><span class="s">{fmtRel(b.at)}</span></div>) : <Empty title="Arrada partiya yo‘q" />}
+          {open.length ? open.map((b) => <div key={b.id} class="li" style="cursor:default"><span class="t">{maps.value.machines.get(b.machineId)?.name}: {b.count} dona</span><span class="v bluec">{fmtVol(b.vol)}</span><span class="s">{fmtRel(b.at)}</span></div>) : <Empty title="Arrada partiya yo‘q" />}
         </section>
       </div>
     </Shell>

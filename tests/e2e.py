@@ -34,7 +34,7 @@ def sheet_closed(page):
 
 def run(viewport, tag):
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = p.chromium.launch(executable_path=os.environ.get('CHROME_PATH') or None)
         ctx = b.new_context(viewport=viewport, accept_downloads=True, locale='uz-UZ', timezone_id='Asia/Tashkent', device_scale_factor=1)
         page = ctx.new_page()
         page.on('console', lambda m: errors.append(f'[{tag}] console {m.type}: {m.text}') if m.type == 'error' else None)
@@ -101,6 +101,7 @@ def run(viewport, tag):
         sup.fill('Ural Taiga MChJ')
         page.get_by_role('button', name=re.compile('Yangi ta’minotchi')).click()
         field(page, 'Mashina raqami').fill('40 123 abc')
+        page.locator('.seg button', has_text='Dumaloq (GOST)').click()
         for _ in range(10): page.locator('button', has_text=re.compile(r'^26')).first.click()
         fill_num(page, 'Diametr', '30')
         page.locator('.stepper').first.locator('button[aria-label="Ko‘paytirish"]').click()
@@ -118,6 +119,7 @@ def run(viewport, tag):
         page.goto(URL + '#/loads/new')
         page.locator('label.field', has_text='Ta’minotchi').locator('input').fill('Ural')
         page.locator('.panel .li', has_text='Ural Taiga MChJ').click()
+        page.locator('.seg button', has_text='Dumaloq (GOST)').click()
         for _ in range(10): page.locator('button', has_text=re.compile(r'^26')).first.click()
         fill_num(page, 'Diametr', '30'); page.locator('.stepper').first.locator('button[aria-label="Ko‘paytirish"]').click(); page.get_by_role('button', name='Qo‘shish', exact=True).click()
         fill_num(page, '1 m³ narxi', '128')
@@ -126,9 +128,24 @@ def run(viewport, tag):
         page.get_by_role('button', name='Bekor qilish').last.click()
         step(f'{tag}: takroriy yuk ushlandi')
 
+        # 5b. O‘lcham bo‘yicha (standart usul): 6 m × 20 × 15 sm × 40 = 7,2 m³; + 4 m × 15 × 15 sm × 10 = 0,9 m³
+        page.goto(URL + '#/settings'); page.goto(URL + '#/loads/new')
+        expect(page.locator('.seg button[aria-pressed="true"], .seg button.on', has_text='O‘lcham bo‘yicha').first).to_be_visible()
+        fill_num(page, 'Eni', '20'); fill_num(page, 'Qalinligi', '15')
+        page.locator('label.field', has_text='Soni').locator('input').fill('40')
+        expect(page.get_by_text('kiritilmoqda')).to_be_visible()
+        expect(page.locator('tfoot').get_by_text('7,200 m³')).to_be_visible()
+        page.get_by_role('button', name='Qo‘shish', exact=True).click()
+        fill_num(page, 'Uzunlik', '4'); fill_num(page, 'Eni', '15'); fill_num(page, 'Qalinligi', '15')
+        page.locator('label.field', has_text='Soni').locator('input').fill('10')
+        expect(page.locator('tfoot').get_by_text('8,100 m³')).to_be_visible()
+        expect(page.locator('.panel').get_by_text('50 dona yog‘och')).to_be_visible()
+        shot(page, f'{tag}-03b-load-size')
+        step(f'{tag}: o‘lcham bo‘yicha hajm (7,2 + 0,9 = 8,1 m³, 50 dona)')
+
         # 6. Arraga berish: 10 × 26
         page.goto(URL + '#/saw')
-        page.get_by_role('button', name='G‘o‘lani arraga berish').click()
+        page.get_by_role('button', name='Yog‘ochni arraga berish').click()
         page.locator('.sheet button', has_text='Dilshod').click()
         row26 = page.locator('.sheet .row', has_text='26 sm')
         for _ in range(10): row26.locator('button[aria-label="Ko‘paytirish"]').click()
@@ -148,7 +165,7 @@ def run(viewport, tag):
         expect(page.get_by_text(re.compile('Yakunlangan partiyalar'))).to_be_visible()
         step(f'{tag}: tayyor mahsulot 100 dona, partiya yakunlandi')
         # ortiqcha chiqim bloklanishi
-        page.get_by_role('button', name='G‘o‘lani arraga berish').click()
+        page.get_by_role('button', name='Yog‘ochni arraga berish').click()
         page.locator('.sheet button', has_text='Dilshod').click()
         page.locator('.sheet .row', has_text='30 sm').locator('button[aria-label="Ko‘paytirish"]').click()
         page.get_by_role('button', name='Arraga berish', exact=True).click()
@@ -160,7 +177,7 @@ def run(viewport, tag):
         page.locator('.sheet .stepper input').fill('5')
         page.get_by_role('button', name='Kiritish', exact=True).click()
         toast_has(page, 'Kiritildi')
-        step(f'{tag}: g‘o‘ladan ko‘p mahsulot kiritish bloklandi')
+        step(f'{tag}: yog‘ochdan ko‘p mahsulot kiritish bloklandi')
         shot(page, f'{tag}-05-saw')
 
         # 7b. Andoza: 1 m³ xom yog‘ochdan 0,4 m³ taxta + 0,2 m³ brus
@@ -199,7 +216,7 @@ def run(viewport, tag):
         step(f'{tag}: arrachiga buyruq (0,52 m³ → taxta 9 dona, brus 2 dona)')
 
         # 7d. Arrachi buyruq bo‘yicha g‘o‘la beradi va mahsulot kiritadi
-        card.get_by_role('button', name='G‘o‘la berish').click()
+        card.get_by_role('button', name='Yog‘och berish').click()
         expect(page.locator('.sheet .io-in')).to_be_visible()
         page.locator('.sheet .row', has_text='30 sm').locator('button[aria-label="Ko‘paytirish"]').click()
         page.get_by_role('button', name='Arraga berish', exact=True).click()
@@ -448,7 +465,7 @@ def run(viewport, tag):
         card = page.locator('article.order')
         expect(card).to_be_visible()
         expect(card.get_by_text('9 / 9 dona')).to_be_visible()
-        expect(card.get_by_role('button', name='G‘o‘la berish')).to_be_visible()
+        expect(card.get_by_role('button', name='Yog‘och berish')).to_be_visible()
         expect(card.get_by_role('button', name='Yopish')).to_have_count(0)
         expect(page.get_by_role('button', name='Arrachiga buyruq')).to_have_count(0)
         expect(page.get_by_role('button', name='Andoza', exact=True)).to_have_count(0)

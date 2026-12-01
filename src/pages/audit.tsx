@@ -15,6 +15,7 @@ import { dayKey, fmtDateTime, fmtLong, parseDayKey, DAY, startOfWeek, startOfMon
 import type { Issue, Till } from '../data/types';
 
 import { STATUS, auditStatus } from '../ui/auditBanner';
+import { raw, Raw } from '../lib/words';
 
 function CountSheet({ onClose }: { onClose: () => void }) {
   const [till, setTill] = useState<'cash' | 'bank'>('cash');
@@ -140,7 +141,7 @@ export function AuditPage() {
             <div class="fig"><span class="l">Yalpi foyda</span><span class="b">{fmtUZS(run.totals.gross || 0)}</span><span class="n">tannarx {fmtUZS(run.totals.cogs || 0)}</span></div>
             <div class="fig"><span class="l">Sof foyda</span><span class={'b' + ((run.totals.net || 0) < 0 ? ' debt' : '')}>{fmtUZS(run.totals.net || 0)}</span><span class="n">harajat {fmtUZS(run.totals.expenses || 0)}, ish haqi {fmtUZS(run.totals.payroll || 0)}</span></div>
             <div class="fig"><span class="l">Kun yakunida kassa</span><span class="b">{fmtUZS(run.closing.cashUZS || 0)}</span><span class="n">bank {fmtUZS(run.closing.bankUZS || 0)}{run.closing.cashUSD ? `, $ ${fmtAmt('USD', run.closing.cashUSD)}` : ''}</span></div>
-            <div class="fig"><span class="l">Ombor</span><span class="b">{fmtVol(run.closing.stockVol || 0)}</span><span class="n">g‘o‘la {fmtVol(run.closing.logsRest || 0)}, qiymat {fmtUZS(run.totals.invValue || 0)}</span></div>
+            <div class="fig"><span class="l">Ombor</span><span class="b">{fmtVol(run.closing.stockVol || 0)}</span><span class="n">{raw()} {fmtVol(run.closing.logsRest || 0)}, qiymat {fmtUZS(run.totals.invValue || 0)}</span></div>
             <div class="fig"><span class="l">Qarzlar</span><span class="b debt">{fmtUZS(run.closing.clientUZS || 0)}</span><span class="n">ta’minotchiga {fmtUZS(run.closing.supplierUZS || 0)}</span></div>
           </div>
         ) : <Empty title="Bu kun uchun audit o‘tkazilmagan" action={<button class="btn pri" onClick={manual}>Tekshirish</button>} />}

@@ -5,6 +5,7 @@ import { live, byId, payroll, productStock, clientBalances, supplierBalances, lo
 import { profit, tills, cogs } from './finance';
 import { convert, fmtVol, fmtAmt, fmtLen, fmtInt, fmtScaled, mulDivRound, sum, M3, type Cur } from '../lib/num';
 import { dayKey, fmtDateTime, fmtDate, DAY, startOfDay } from '../lib/dates';
+import { raw, Raw } from '../lib/words';
 
 export type Cell = string | number;
 export interface Table { title: string; cols: string[]; num?: boolean[]; rows: Cell[][]; foot?: Cell[]; note?: string }
@@ -22,11 +23,11 @@ export function productionReport(db: DB, from: number, to: number): Table[] {
   const outVol = sum(outs.map((o) => o.vol));
   const doneVol = sum(done.map((b) => b.vol));
   const summary: Table = { title: 'Ishlab chiqarish jamlanmasi', cols: ['Ko‘rsatkich', 'Qiymat'], num: [false, true], rows: [
-    ['Qabul qilingan yuklar', `${loads.length} ta, ${fmtInt(sum(loads.map((l) => l.count)))} g‘o‘la, ${fmtVol(sum(loads.map((l) => l.vol)))}`],
-    ['Arraga berilgan g‘o‘la', fmtVol(sum(given.map((b) => b.vol)))],
+    ['Qabul qilingan yuklar', `${loads.length} ta, ${fmtInt(sum(loads.map((l) => l.count)))} dona ${raw()}, ${fmtVol(sum(loads.map((l) => l.vol)))}`],
+    [`Arraga berilgan ${raw()}`, fmtVol(sum(given.map((b) => b.vol)))],
     ['Arradan o‘tgan (yakunlangan partiyalar)', fmtVol(doneVol)],
     ['Tayyor mahsulot', `${fmtVol(outVol)}, ${fmtInt(sum(outs.map((o) => o.dona)))} dona`],
-    ['Chiqim (mahsulot / g‘o‘la)', pctTxt(sum(outs.filter((o) => done.some((b) => b.id === o.batchId)).map((o) => o.vol)), doneVol)],
+    [`Chiqim (mahsulot / ${raw()})`, pctTxt(sum(outs.filter((o) => done.some((b) => b.id === o.batchId)).map((o) => o.vol)), doneVol)],
     ['Otxod va qipiq (yakunlangan partiyalar)', fmtVol(Math.max(0, doneVol - sum(outs.filter((o) => done.some((b) => b.id === o.batchId)).map((o) => o.vol))))],
     ['Arrada qolgan (davr oxirida)', fmtVol(sum(batches.filter((b) => b.at <= to && (b.status === 'open' || (b.doneAt || 0) > to)).map((b) => b.vol)))]
   ] };
@@ -49,7 +50,7 @@ export function productionReport(db: DB, from: number, to: number): Table[] {
   for (const b of done) { const x = buckets[bi(b.doneAt!)]; if (x) x.done += b.vol; }
   for (const o of outs) { const x = buckets[bi(o.at)]; if (x) x.out += o.vol; }
   const timeT: Table = { title: hourly ? 'Soat bo‘yicha' : 'Kun bo‘yicha', cols: [hourly ? 'Soat' : 'Sana', 'Arraga berildi', 'Arralandi', 'Tayyor mahsulot'], num: [false, true, true, true], rows: buckets.filter((b) => b.log || b.done || b.out).map((b) => [hourly ? fmtDateTime(b.t) : fmtDate(b.t), v2(b.log), v2(b.done), v2(b.out)]) };
-  const loadT: Table = { title: 'Qabul qilingan yuklar', cols: ['Vaqt', 'Ta’minotchi', 'Mashina', 'G‘o‘la', 'm³', 'Summa'], num: [false, false, false, true, true, true], rows: loads.map((l) => [fmtDateTime(l.at), sm.get(l.supplierId)?.name || '', l.truck || '', l.count, v2(l.vol), fmtAmt(l.cur, l.total)]) };
+  const loadT: Table = { title: 'Qabul qilingan yuklar', cols: ['Vaqt', 'Ta’minotchi', 'Mashina', `${Raw()}, dona`, 'm³', 'Summa'], num: [false, false, false, true, true, true], rows: loads.map((l) => [fmtDateTime(l.at), sm.get(l.supplierId)?.name || '', l.truck || '', l.count, v2(l.vol), fmtAmt(l.cur, l.total)]) };
   // Arraga kirgan xom yog‘och: turi va o‘lchami bo‘yicha
   const fl = sawFlow(db, from, to);
   const rawT: Table = { title: 'Arraga kirgan xom yog‘och (turi va o‘lchami)', cols: ['Turi va o‘lchami', 'Soni', 'm³'], num: [false, true, true], rows: fl.ins.map((x) => [x.label, fmtInt(x.count), v2(x.vol)]), foot: ['Jami', fmtInt(fl.inCount), v2(fl.inVol)] };
@@ -97,7 +98,7 @@ export function financeReport(db: DB, from: number, to: number): Table[] {
     ['− Ish haqi (hisoblangan)', 'kunbay + ishbay + oylik + bonus − jarima', fmtInt(p.payroll)],
     [`− Soliq (${st?.taxBp ? fmtScaled(st.taxBp, 2, 2, true) : '0'}%)`, 'tushum × foiz', fmtInt(p.tax)],
     ['= Sof foyda', 'yalpi − harajat − ish haqi − soliq', fmtInt(p.net)]
-  ], note: 'Tannarx: g‘o‘la narxi partiya mahsulotlariga hajmga mutanosib taqsimlanadi. Ochiq partiyalar yakunlanguncha tannarx taxminiy.' };
+  ], note: 'Tannarx: xom ashyo narxi partiya mahsulotlariga hajmga mutanosib taqsimlanadi. Ochiq partiyalar yakunlanguncha tannarx taxminiy.' };
   const rows = cashflow(db, from, to);
   const flowT: Table = { title: 'Pul oqimi', cols: ['Vaqt', 'Amal', 'Kim/nima', 'Usul', 'Kirim', 'Chiqim'], num: [false, false, false, false, true, true], rows: rows.map((r) => [fmtDateTime(r.t), r.kind, r.text, PAY_LABEL[r.method as keyof typeof PAY_LABEL] || r.method, r.sign > 0 ? fmtAmt(r.cur, r.amt) : '', r.sign < 0 ? fmtAmt(r.cur, r.amt) : '']) };
   const a = tills(db, from - 1), b = tills(db, to);
@@ -130,7 +131,7 @@ export function stockReport(db: DB, to: number): Table[] {
   const prodT: Table = { title: `Tayyor mahsulot qoldig‘i (${fmtDate(to)})`, cols: ['Mahsulot', 'Dona', 'Metr', 'm³', 'Kirim', 'Sotildi', 'Qaytdi', 'Tuzatish'], num: [false, true, true, true, true, true, true, true], rows: st.map((s) => [s.product.name, fmtInt(s.dona), fmtLen(s.len, false), v2(s.vol), s.inDona, s.soldDona, s.retDona, s.adjDona]), foot: ['Jami', fmtInt(sum(st.map((s) => s.dona))), fmtLen(sum(st.map((s) => s.len)), false), v2(sum(st.map((s) => s.vol))), '', '', '', ''], note: 'Formula: kirim − sotildi + qaytdi ± tuzatish = qoldiq' };
   const sm = byId(db.suppliers);
   const ls = [...loadStats(db).values()].filter((s) => s.restVol > 0);
-  const logT: Table = { title: 'G‘o‘la qoldig‘i', cols: ['Yuk', 'Ta’minotchi', 'Turi', 'Qoldi, dona', 'Qoldi, m³'], num: [false, false, false, true, true], rows: ls.map((s) => [fmtDateTime(s.load.at), sm.get(s.load.supplierId)?.name || '', s.load.species, s.restCount, v2(s.restVol)]), foot: ['Jami', '', '', sum(ls.map((s) => s.restCount)), v2(sum(ls.map((s) => s.restVol)))] };
+  const logT: Table = { title: `${Raw()} qoldig‘i`, cols: ['Yuk', 'Ta’minotchi', 'Turi va o‘lchami', 'Qoldi, dona', 'Qoldi, m³'], num: [false, false, false, true, true], rows: ls.map((s) => [fmtDateTime(s.load.at), sm.get(s.load.supplierId)?.name || '', rawLabel(s.load, s.restRows), s.restCount, v2(s.restVol)]), foot: ['Jami', '', '', sum(ls.map((s) => s.restCount)), v2(sum(ls.map((s) => s.restVol)))] };
   return [prodT, logT];
 }
 

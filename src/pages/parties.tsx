@@ -12,6 +12,7 @@ import { fmtAmt, fmtUZS, fmtVol, sum, type Cur } from '../lib/num';
 import { fmtDateTime, fmtDate, rangeOf } from '../lib/dates';
 import { PAY_LABEL } from '../data/types';
 import { go, back, route } from '../ui/router';
+import { raw, Raw } from '../lib/words';
 
 export function PartyList({ kind }: { kind: 'client' | 'supplier' }) {
   const id = route.value.parts[1];
@@ -62,7 +63,7 @@ function PartyView({ kind, id }: { kind: 'client' | 'supplier'; id: string }) {
     for (const rt of live(d.returns)) if (rt.clientId === id) rows.push({ t: rt.at, id: rt.id, cur: rt.cur, plus: rt.refund, minus: rt.total, text: `Qaytarish${rt.refund ? `, pul qaytarildi ${fmtAmt(rt.cur, rt.refund)}` : ''}` });
     for (const p of live(d.clientPays)) if (p.clientId === id) rows.push({ t: p.at, id: p.id, cur: p.applyCur, plus: 0, minus: p.applyAmt, text: `To‘lov: ${fmtAmt(p.cur, p.amt)} (${PAY_LABEL[p.method]})${p.note ? ', ' + p.note : ''}` });
   } else {
-    for (const l of live(d.loads)) if (l.supplierId === id) rows.push({ t: l.at, id: l.id, cur: l.cur, plus: l.total, minus: l.paid, text: `Yuk: ${l.count} g‘o‘la, ${fmtVol(l.vol)}${l.paid ? `, to‘landi ${fmtAmt(l.cur, l.paid)}` : ''}` });
+    for (const l of live(d.loads)) if (l.supplierId === id) rows.push({ t: l.at, id: l.id, cur: l.cur, plus: l.total, minus: l.paid, text: `Yuk: ${l.count} dona ${raw()}, ${fmtVol(l.vol)}${l.paid ? `, to‘landi ${fmtAmt(l.cur, l.paid)}` : ''}` });
     for (const p of live(d.supplierPays)) if (p.supplierId === id) rows.push({ t: p.at, id: p.id, cur: p.applyCur, plus: 0, minus: p.applyAmt, text: `To‘lov: ${fmtAmt(p.cur, p.amt)} (${PAY_LABEL[p.method]})${p.note ? ', ' + p.note : ''}` });
   }
   const mine = rows.filter((r0) => r0.cur === cur).sort((a, b2) => a.t - b2.t);

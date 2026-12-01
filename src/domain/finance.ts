@@ -14,7 +14,7 @@ import { live, payroll, byId, currentRate, type Bal } from './calc';
 export const isCash = (m: PayMethod | string) => m === 'naqd';
 const toUZS = (amt: number, cur: Cur, rate100: number, fallback: number) => convert(amt, cur, 'UZS', rate100 || fallback);
 
-/** Har bir partiyaning g‘o‘la tannarxi (so‘m) */
+/** Har bir partiyaning xom ashyo tannarxi (so‘m) */
 export function batchCosts(db: DB): Map<string, number> {
   const loads = byId(live(db.loads));
   const fr = currentRate(db);
@@ -132,7 +132,7 @@ export function profit(db: DB, from: number, to: number, cg?: Cogs): Profit {
   return { grossSales, discounts, returns, revenue, cogs: cost, gross, expenses, payroll: pay, tax, net: gross - expenses - pay - tax, salesCount };
 }
 
-/** Ombor qiymati: tayyor mahsulot (o‘rtacha tannarx) + g‘o‘la qoldig‘i + arradagi partiyalar */
+/** Ombor qiymati: tayyor mahsulot (o‘rtacha tannarx) + xom ashyo qoldig‘i + arradagi partiyalar */
 export function inventoryValue(db: DB, cg?: Cogs) {
   const c = cg || cogs(db);
   const fr = currentRate(db);

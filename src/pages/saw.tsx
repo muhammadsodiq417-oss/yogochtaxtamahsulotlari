@@ -11,6 +11,7 @@ import { openDialog } from '../ui/dialog';
 import { batchStats, live, hourly, payroll, orderStats, visibleOrders, rawLabel, sawFlow, type OrderStat } from '../domain/calc';
 import { fmtVol, fmtUZS, fmtScaled, fmtInt, fmtLen, mulDivRound, sum } from '../lib/num';
 import { startOfDay, DAY, fmtRel, durationText, fmtTime, startOfMonth } from '../lib/dates';
+import { raw, Raw } from '../lib/words';
 
 const pct = (a: number, b: number) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0);
 
@@ -29,7 +30,7 @@ function OrderCard({ s }: { s: OrderStat }) {
     toast('Buyruq yopildi');
   };
   const cancel = async () => {
-    const reason = await ask({ title: 'Buyruqni bekor qilish', text: 'Arraga berilgan g‘o‘la va kiritilgan mahsulot o‘z joyida qoladi. Yozuv jurnalda saqlanadi.', input: 'Sababi', ok: 'Bekor qilish', danger: true });
+    const reason = await ask({ title: 'Buyruqni bekor qilish', text: `Arraga berilgan ${raw()} va kiritilgan mahsulot o‘z joyida qoladi. Yozuv jurnalda saqlanadi.`, input: 'Sababi', ok: 'Bekor qilish', danger: true });
     if (!reason) return;
     await voidDoc('orders', o.id, reason); await logEvent('bekor', `Buyruq bekor qilindi: ${reason}`); toast('Buyruq bekor qilindi');
   };
@@ -61,7 +62,7 @@ function OrderCard({ s }: { s: OrderStat }) {
       </div>
       {o.note && <div class="small">Izoh: {o.note}</div>}
       <div class="row" style="gap:6px">
-        {can(r, 'batches') && <button class="btn sm pri" onClick={() => openDialog('batch', { orderId: o.id })}><Icon name="saw" size={16} />G‘o‘la berish</button>}
+        {can(r, 'batches') && <button class="btn sm pri" onClick={() => openDialog('batch', { orderId: o.id })}><Icon name="saw" size={16} />{Raw()} berish</button>}
         {can(r, 'outputs') && lastOpen && <button class="btn sm" onClick={() => openDialog('output', { batchId: lastOpen.id })}><Icon name="out" size={16} />Mahsulot kiritish</button>}
         {isBoss(r) && <button class="btn sm ghost" onClick={close}>Yopish</button>}
         {isBoss(r) && <button class="btn sm ghost danger" onClick={cancel}>Bekor</button>}
@@ -99,16 +100,16 @@ export function SawPage() {
   const pm = maps.value.products;
   const voidBatch = async (id: string) => {
     if (live(d.outputs).some((o) => o.batchId === id)) { toast('Bu partiyadan mahsulot kiritilgan. Avval o‘sha yozuvlarni bekor qiling.', true); return; }
-    const reason = await ask({ title: 'Partiyani bekor qilish', text: 'G‘o‘lalar omborga qaytadi. Yozuv jurnalda qoladi.', input: 'Sababi', ok: 'Bekor qilish', danger: true });
+    const reason = await ask({ title: 'Partiyani bekor qilish', text: `${Raw()} omborga qaytadi. Yozuv jurnalda qoladi.`, input: 'Sababi', ok: 'Bekor qilish', danger: true });
     if (!reason) return;
     await voidDoc('batches', id, reason); await logEvent('bekor', `Partiya bekor qilindi: ${reason}`); toast('Bekor qilindi');
   };
 
   return (
-    <Shell title="Arra sexi" sub={`Bugun: ${fmtVol(todayLogs)} g‘o‘la berildi, ${fmtVol(todayOut)} tayyor`}>
+    <Shell title="Arra sexi" sub={`Bugun: ${fmtVol(todayLogs)} ${raw()} berildi, ${fmtVol(todayOut)} tayyor`}>
       <div class="row">
         {can(r, 'orders') && <button class="btn pri" onClick={() => openDialog('order')}><Icon name="journal" size={18} />Arrachiga buyruq</button>}
-        {can(r, 'batches') && <button class={'btn' + (can(r, 'orders') ? '' : ' pri')} onClick={() => openDialog('batch')}><Icon name="saw" size={18} />G‘o‘lani arraga berish</button>}
+        {can(r, 'batches') && <button class={'btn' + (can(r, 'orders') ? '' : ' pri')} onClick={() => openDialog('batch')}><Icon name="saw" size={18} />{Raw()}ni arraga berish</button>}
         {can(r, 'outputs') && <button class="btn" onClick={() => openDialog('output')}><Icon name="out" size={18} />Tayyor mahsulot kiritish</button>}
       </div>
 
@@ -141,7 +142,7 @@ export function SawPage() {
                 for (const o of live(d.outputs)) if (o.batchId === b.id) byP.set(o.productId, (byP.get(o.productId) || 0) + o.dona);
                 return (
                   <div key={b.id} class="stack" style="gap:8px;padding-top:8px;border-top:1px solid var(--line-2)">
-                    <div class="row between small" style="gap:6px"><span><b>{rawLabel(maps.value.loads.get(b.loadId), b.rows)}</b>: {b.count} g‘o‘la, {fmtVol(b.vol)}{b.orderId ? ', buyruq bo‘yicha' : ''}</span><span class="muted nowrap">{fmtTime(b.at)} dan, {durationText(Date.now() - b.at)}</span></div>
+                    <div class="row between small" style="gap:6px"><span><b>{rawLabel(maps.value.loads.get(b.loadId), b.rows)}</b>: {b.count} dona, {fmtVol(b.vol)}{b.orderId ? ', buyruq bo‘yicha' : ''}</span><span class="muted nowrap">{fmtTime(b.at)} dan, {durationText(Date.now() - b.at)}</span></div>
                     <div class="bar sweep" style="height:10px;background:var(--blue-soft)"><span style={`width:${pctOut}%;background:var(--blue)`} /></div>
                     <div class="row between small"><span class="muted">{b.workers.map((w) => maps.value.employees.get(w)?.name).filter(Boolean).join(', ') || '—'}</span><span>Chiqdi: <b>{fmtVol(st.outVol)}</b> ({st.outDona} dona, {pctOut}%)</span></div>
                     {byP.size > 0 && <div class="row" style="gap:6px">{[...byP.entries()].map(([pid, n]) => <span key={pid} class="chip ready">{pm.get(pid)?.name || '—'}: {fmtInt(n)} dona</span>)}</div>}
@@ -202,7 +203,7 @@ export function SawPage() {
           <div class="sec-h"><h2>Yakunlangan partiyalar</h2></div>
           {shownDone.length ? shownDone.map((b) => {
             const st = bs.get(b.id)!;
-            return <div key={b.id} class="li" style="cursor:default"><span class="t">{maps.value.machines.get(b.machineId)?.name}: {rawLabel(maps.value.loads.get(b.loadId), b.rows)}, {b.count} g‘o‘la {fmtVol(b.vol)}</span><span class="v">{Math.round(st.yieldPct * 1000) / 10}%</span><span class="s">{fmtRel(b.doneAt || b.at)}, mahsulot {fmtVol(st.outVol)}, otxod {fmtVol(st.waste)}</span><span class="vs">chiqim</span></div>;
+            return <div key={b.id} class="li" style="cursor:default"><span class="t">{maps.value.machines.get(b.machineId)?.name}: {rawLabel(maps.value.loads.get(b.loadId), b.rows)}, {b.count} dona {fmtVol(b.vol)}</span><span class="v">{Math.round(st.yieldPct * 1000) / 10}%</span><span class="s">{fmtRel(b.doneAt || b.at)}, mahsulot {fmtVol(st.outVol)}, otxod {fmtVol(st.waste)}</span><span class="vs">chiqim</span></div>;
           }) : <Empty title="Hali yakunlangan partiya yo‘q" />}
           {more}
         </section>

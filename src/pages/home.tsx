@@ -18,6 +18,7 @@ import { lastBackup } from '../data/backup';
 import { tills, profit, inventoryValue } from '../domain/finance';
 import { fmtDateTime } from '../lib/dates';
 import { fmtAmt } from '../lib/num';
+import { raw, Raw } from '../lib/words';
 
 const volFmt = (v: number) => fmtVol(v);
 
@@ -58,7 +59,7 @@ export function Home() {
   const maxP = Math.max(1, ...prodRows.map((p) => (p as any)[key]));
   const showU = (x: { dona: number; vol: number; len: number }) => unit === 'm3' ? fmtVol(x.vol) : unit === 'dona' ? fmtInt(x.dona) + ' dona' : fmtLen(x.len);
 
-  const title = doneToday ? `${isToday ? 'Bugun' : fmtLong(day) + ':'} ${fmtVol(doneToday)} arradan o‘tdi` : outVolToday ? `${isToday ? 'Bugun' : fmtLong(day) + ':'} ${fmtVol(outVolToday)} tayyor mahsulot` : restVol ? `Omborda ${fmtVol(restVol)} g‘o‘la` : 'Yuk devori bo‘sh';
+  const title = doneToday ? `${isToday ? 'Bugun' : fmtLong(day) + ':'} ${fmtVol(doneToday)} arradan o‘tdi` : outVolToday ? `${isToday ? 'Bugun' : fmtLong(day) + ':'} ${fmtVol(outVolToday)} tayyor mahsulot` : restVol ? `Omborda ${fmtVol(restVol)} ${raw()}` : 'Yuk devori bo‘sh';
   const bstat = batchStats(d);
   const doneBatches = batches.filter((b) => b.status === 'done' && (b.doneAt || 0) >= day && (b.doneAt || 0) <= dEnd);
   const doneOut = sum(doneBatches.map((b) => bstat.get(b.id)?.outVol || 0));
@@ -148,7 +149,7 @@ export function Home() {
           <div class="sec-h"><h2>Arrada hozir</h2>{can(r, 'outputs') && openBatches.length > 0 && <button class="btn sm" onClick={() => go('saw')}>Arra sexi</button>}</div>
           {openBatches.length ? openBatches.slice(0, 6).map((b) => (
             <button key={b.id} class="li" onClick={() => go('saw')}>
-              <span class="t">{maps.value.machines.get(b.machineId)?.name || 'Stanok'}: {b.count} g‘o‘la</span><span class="v bluec">{fmtVol(b.vol)}</span>
+              <span class="t">{maps.value.machines.get(b.machineId)?.name || 'Stanok'}: {b.count} dona</span><span class="v bluec">{fmtVol(b.vol)}</span>
               <span class="s">{b.workers.map((w) => maps.value.employees.get(w)?.name).filter(Boolean).join(', ')}</span><span class="vs">{fmtRel(b.at)}</span>
             </button>
           )) : <Empty title="Arrada partiya yo‘q" />}
@@ -225,7 +226,7 @@ function ControlPanel({ day, dEnd }: { day: number; dEnd: number }) {
         <div class="fig"><span class="l">Sof foyda</span><span class={'b' + (p.net < 0 ? ' debt' : '')}>{fmtUZS(p.net)}</span><span class="n">shu kun</span></div>
         <div class="fig"><span class="l">Naqd kassa</span><span class={'b' + (t.cash.UZS < 0 ? ' debt' : '')}>{fmtUZS(t.cash.UZS)}</span><span class="n">{t.cash.USD ? fmtAmt('USD', t.cash.USD) : '$0'}</span></div>
         <div class="fig"><span class="l">Bank</span><span class="b">{fmtUZS(t.bank.UZS)}</span><span class="n">{t.bank.USD ? fmtAmt('USD', t.bank.USD) : '$0'}</span></div>
-        <div class="fig"><span class="l">Ombor qiymati</span><span class="b">{fmtUZS(inv.total)}</span><span class="n">mahsulot {fmtUZS(inv.products)}, g‘o‘la {fmtUZS(inv.logs)}</span></div>
+        <div class="fig"><span class="l">Ombor qiymati</span><span class="b">{fmtUZS(inv.total)}</span><span class="n">mahsulot {fmtUZS(inv.products)}, {raw()} {fmtUZS(inv.logs)}</span></div>
       </div>
     </section>
   );

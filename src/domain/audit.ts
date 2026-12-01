@@ -4,7 +4,8 @@ import type { DB, Severity, Issue, AuditRun } from '../data/types';
 import { convert, fmtAmt, fmtVol, fmtUZS, mulDivRound, pieceVol, priceByVol, type Cur } from '../lib/num';
 import { gostVolume } from '../lib/gost';
 import { dayKey, startOfDay, DAY, fmtDateTime, parseDayKey } from '../lib/dates';
-import { live, byId, loadStats, batchStats, productStock, clientBalances, supplierBalances, currentRate, balToUZS, lineSum, type Bal } from './calc';
+import { live, byId, loadStats, batchStats, productStock, clientBalances, supplierBalances, currentRate, balToUZS, lineSum, sizePiece, rowText, type Bal } from './calc';
+import { raw, Raw } from '../lib/words';
 import { tills, cogs, profit, inventoryValue } from './finance';
 
 export interface Finding { code: string; severity: Severity; title: string; text: string; diff?: string; refs: string[]; day?: string }
@@ -41,7 +42,7 @@ export function closingAt(db: DB, until: number) {
 }
 const CLOSE_LABEL: Record<string, [string, (v: number) => string]> = {
   cashUZS: ['Naqd kassa (so‘m)', (v) => fmtAmt('UZS', v)], cashUSD: ['Naqd kassa ($)', (v) => fmtAmt('USD', v)], bankUZS: ['Bank (so‘m)', (v) => fmtAmt('UZS', v)], bankUSD: ['Bank ($)', (v) => fmtAmt('USD', v)],
-  stockDona: ['Ombor (dona)', (v) => String(v)], stockVol: ['Ombor (m³)', (v) => fmtVol(v)], logsRest: ['G‘o‘la qoldig‘i', (v) => fmtVol(v)],
+  stockDona: ['Ombor (dona)', (v) => String(v)], stockVol: ['Ombor (m³)', (v) => fmtVol(v)], logsRest: ['Xom ashyo qoldig‘i', (v) => fmtVol(v)],
   clientUZS: ['Mijozlar qarzi (so‘m)', (v) => fmtAmt('UZS', v)], clientUSD: ['Mijozlar qarzi ($)', (v) => fmtAmt('USD', v)], supplierUZS: ['Ta’minotchi qarzi (so‘m)', (v) => fmtAmt('UZS', v)], supplierUSD: ['Ta’minotchi qarzi ($)', (v) => fmtAmt('USD', v)]
 };
 
@@ -95,10 +96,15 @@ export function runAudit(db: DB, day: string = dayKey(Date.now()), now = Date.no
 
   /* 3. Yuklar */
   for (const l of live(db.loads)) {
-    if (l.method === 'gost') {
+    if (l.method === 'gost' || l.method === 'size') {
       const rv = l.rows.reduce((a, r) => a + r.vol, 0), rn = l.rows.reduce((a, r) => a + r.n, 0);
       if (rv !== l.vol || rn !== l.count) add({ code: 'load_rows', severity: 'critical', title: 'Yuk qatorlari yig‘indisi mos emas', text: `Yuk ${fmtDateTime(l.at)}: qatorlar ${fmtVol(rv, 3)}, ${rn} ta; yozilgan ${fmtVol(l.vol, 3)}, ${l.count} ta`, refs: [l.id] });
-      for (const r of l.rows) { const g = gostVolume(r.d, l.len); if (g === null || g * r.n !== r.vol) add({ code: 'load_gost', severity: 'critical', title: 'G‘o‘la hajmi GOST jadvaliga mos emas', text: `Yuk ${fmtDateTime(l.at)}: ${r.d} sm × ${r.n} ta`, diff: g === null ? 'jadvalda yo‘q' : fmtVol(r.vol - g * r.n, 3), refs: [l.id] }); }
+    }
+    if (l.method === 'gost') {
+      for (const r of l.rows) { const g = gostVolume(r.d, l.len); if (g === null || g * r.n !== r.vol) add({ code: 'load_gost', severity: 'critical', title: `${Raw()} hajmi GOST jadvaliga mos emas`, text: `Yuk ${fmtDateTime(l.at)}: ${r.d} sm × ${r.n} ta`, diff: g === null ? 'jadvalda yo‘q' : fmtVol(r.vol - g * r.n, 3), refs: [l.id] }); }
+    }
+    if (l.method === 'size') {
+      for (const r of l.rows) { const pc = sizePiece(r); if (!(r.l! > 0 && r.w! > 0 && r.t! > 0) || pc * r.n !== r.vol) add({ code: 'load_size', severity: 'critical', title: `${Raw()} hajmi o‘lchamiga mos emas`, text: `Yuk ${fmtDateTime(l.at)}: ${rowText(l, r)} × ${r.n} ta`, diff: fmtVol(r.vol - pc * r.n, 3), refs: [l.id] }); }
     }
     const exp = priceByVol(l.price, l.vol);
     if (exp !== l.total) add({ code: 'load_total', severity: 'critical', title: 'Yuk summasi narx × hajmga teng emas', text: `Yuk ${fmtDateTime(l.at)}: kutilgan ${fmtAmt(l.cur, exp)}, yozilgan ${fmtAmt(l.cur, l.total)}`, diff: fmtAmt(l.cur, l.total - exp), refs: [l.id] });
@@ -115,13 +121,13 @@ export function runAudit(db: DB, day: string = dayKey(Date.now()), now = Date.no
     }
   }
 
-  /* 5. G‘o‘la va partiyalar */
+  /* 5. Xom ashyo va partiyalar */
   for (const s of loadStats(db).values()) {
-    if (s.restVol < 0 || s.restRows.some((r) => r.n < 0) || s.restCount < 0) add({ code: 'overalloc', severity: 'critical', title: 'Arraga yukdagidan ko‘p g‘o‘la berilgan', text: `Yuk ${fmtDateTime(s.load.at)}: kelgan ${fmtVol(s.inVol)}, berilgan ${fmtVol(s.outVol)}`, diff: fmtVol(-s.restVol), refs: [s.load.id, ...live(db.batches).filter((b) => b.loadId === s.load.id).map((b) => b.id)] });
+    if (s.restVol < 0 || s.restRows.some((r) => r.n < 0) || s.restCount < 0) add({ code: 'overalloc', severity: 'critical', title: `Arraga yukdagidan ko‘p ${raw()} berilgan`, text: `Yuk ${fmtDateTime(s.load.at)}: kelgan ${fmtVol(s.inVol)}, berilgan ${fmtVol(s.outVol)}`, diff: fmtVol(-s.restVol), refs: [s.load.id, ...live(db.batches).filter((b) => b.loadId === s.load.id).map((b) => b.id)] });
   }
   for (const b of live(db.batches)) if (!loadsMap.has(b.loadId)) add({ code: 'fk_load', severity: 'critical', title: 'Partiya noma’lum yukdan', text: fmtDateTime(b.at), refs: [b.id] });
   for (const st of batchStats(db).values()) {
-    if (st.outVol > st.batch.vol) add({ code: 'batch_over', severity: 'critical', title: 'Partiyadan g‘o‘ladan ko‘p mahsulot chiqqan', text: `Partiya ${fmtDateTime(st.batch.at)}: g‘o‘la ${fmtVol(st.batch.vol)}, mahsulot ${fmtVol(st.outVol)}`, diff: fmtVol(st.outVol - st.batch.vol), refs: [st.batch.id] });
+    if (st.outVol > st.batch.vol) add({ code: 'batch_over', severity: 'critical', title: `Partiyadan ${raw()}dan ko‘p mahsulot chiqqan`, text: `Partiya ${fmtDateTime(st.batch.at)}: ${raw()} ${fmtVol(st.batch.vol)}, mahsulot ${fmtVol(st.outVol)}`, diff: fmtVol(st.outVol - st.batch.vol), refs: [st.batch.id] });
   }
   for (const o of live(db.outputs)) {
     if (!batchesMap.has(o.batchId)) add({ code: 'fk_batch', severity: 'critical', title: 'Mahsulot noma’lum partiyadan', text: fmtDateTime(o.at), refs: [o.id] });

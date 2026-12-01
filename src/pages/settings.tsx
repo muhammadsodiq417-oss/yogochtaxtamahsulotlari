@@ -12,7 +12,9 @@ import { live, productPiece, recipeShare } from '../domain/calc';
 import { fmtAmt, fmtRate, fmtVol, fmtScaled, fmtLen } from '../lib/num';
 import { fmtDateTime, fmtRel } from '../lib/dates';
 import { ROLE_LABEL } from '../data/types';
+import { DEFAULT_RAW, cleanRawName } from '../lib/words';
 import { getFbConfig, parseFbConfig, setRuntimeConfig, BUILD_FB_CONFIG } from '../data/config';
+import { raw, Raw } from '../lib/words';
 
 type Tab = 'general' | 'catalog' | 'users' | 'money' | 'server';
 
@@ -62,6 +64,25 @@ function Brand() {
   );
 }
 
+function RawNameEditor() {
+  const cur = settings.value.rawName || DEFAULT_RAW;
+  const [v, setV] = useState(cur);
+  const save = async (name: string) => {
+    const n = cleanRawName(name);
+    await update('settings', 'main', { rawName: n });
+    await logEvent('sozlama', `Xom ashyo nomi: ${n}`);
+    setV(n); toast('Saqlandi');
+  };
+  return (
+    <section class="panel stack" style="gap:10px">
+      <h2 style="font-size:17px">Xom ashyo nomi</h2>
+      <span class="small muted">Yuk qabul, arra sexi, ombor va hisobotlarda shu so‘z ishlatiladi. Hozir: <b>{cur}</b></span>
+      <div class="row" style="gap:6px">{[DEFAULT_RAW, 'g‘o‘la', 'brus', 'lafet', 'taxta'].map((x) => <button key={x} type="button" class={'chip ' + (cur === x ? 'saw' : 'neutral')} style="height:34px;padding:0 12px;cursor:pointer;border:0" onClick={() => save(x)}>{x}</button>)}</div>
+      <div class="row"><input class="inp grow" value={v} maxLength={24} placeholder={DEFAULT_RAW} onInput={(e) => setV((e.target as HTMLInputElement).value)} /><button class="btn" disabled={cleanRawName(v) === cur} onClick={() => save(v)}>Qo‘llash</button></div>
+    </section>
+  );
+}
+
 function ListEditor({ title, items, onSave, placeholder }: { title: string; items: string[]; onSave: (v: string[]) => Promise<void>; placeholder: string }) {
   const [v, setV] = useState('');
   return (
@@ -94,13 +115,14 @@ function Catalog() {
             <span class="v"><button class="icon-btn" aria-label="Tahrirlash" onClick={() => openDialog('recipe', { id: rc.id })}><Icon name="edit" size={18} /></button><button class="btn sm ghost" onClick={() => update('recipes', rc.id, { active: !rc.active })}>{rc.active ? 'Yashirish' : 'Qaytarish'}</button></span>
             <span class="s">1 m³ dan: {rc.outs.map((o) => `${d.products.find((p) => p.id === o.productId)?.name || '—'} ${fmtVol(o.per, 3)}`).join(' + ')} · {Math.round(recipeShare(rc.outs) * 1000) / 10}%</span>
           </div>
-        )) : <Empty title="Andoza yo‘q" text="Masalan: 1 m³ qarag‘ay g‘o‘ladan 0,40 m³ taxta va 0,20 m³ brus chiqadi. Bir marta yozing — arrachiga buyruq berganda miqdor o‘zi hisoblanadi." />}
+        )) : <Empty title="Andoza yo‘q" text="Masalan: 1 m³ qarag‘ay yog‘ochdan 0,40 m³ taxta va 0,20 m³ brus chiqadi. Bir marta yozing — arrachiga buyruq berganda miqdor o‘zi hisoblanadi." />}
       </section>
       <section class="stack" style="gap:8px">
         <div class="sec-h"><h2>Stanoklar</h2><button class="btn sm" onClick={() => openDialog('machine')}><Icon name="plus" size={18} />Stanok</button></div>
         {machines.map((m) => <div key={m.id} class="li" style="cursor:default"><span class="t" style={m.active ? '' : 'color:var(--ink-3)'}>{m.name}</span><span class="v"><button class="icon-btn" aria-label="Tahrirlash" onClick={() => openDialog('machine', { id: m.id })}><Icon name="edit" size={18} /></button><button class="btn sm ghost" onClick={() => toggle('machines', m.id, !m.active)}>{m.active ? 'O‘chirish' : 'Yoqish'}</button></span><span class="s">{m.kind}</span></div>)}
       </section>
       <div class="cols">
+        <RawNameEditor />
         <ListEditor title="Yog‘och turlari" items={s.species || []} placeholder="Masalan: Qarag‘ay" onSave={async (v) => { await update('settings', 'main', { species: v }); }} />
         <ListEditor title="Harajat turlari" items={s.expenseCats || []} placeholder="Masalan: Arra tasmasi" onSave={async (v) => { await update('settings', 'main', { expenseCats: v }); }} />
       </div>

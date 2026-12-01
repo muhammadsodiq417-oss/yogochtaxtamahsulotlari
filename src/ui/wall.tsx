@@ -2,6 +2,7 @@
    Arradan o‘tgani bo‘shaydi (uzuq chiziq), arradagisi ko‘k bo‘r belgisi bilan, qolgani halqalari bilan. */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { M3 } from '../lib/num';
+import { raw, Raw } from '../lib/words';
 
 export interface WallProps { inVol: number; doneVol: number; openVol: number; maxRows?: number; label?: (unitM3: number) => void }
 
@@ -55,7 +56,7 @@ export function Wall({ inVol, doneVol, openVol, maxRows = 6 }: WallProps) {
     <div ref={ref} style="width:100%;flex:1 1 300px;max-width:760px">
       {w > 0 && (
         <div class="wall" style={`width:${width}px;height:${Math.max(H, 60)}px;max-width:100%`} role="img"
-          aria-label={n ? `Yuk devori: ${n} ta doira, har biri taxminan ${unit} m³. ${done} tasi arradan o‘tgan, ${saw} tasi arrada, ${n - done - saw} tasi omborda.` : 'Omborda g‘o‘la yo‘q'}>
+          aria-label={n ? `Yuk devori: ${n} ta doira, har biri taxminan ${unit} m³. ${done} tasi arradan o‘tgan, ${saw} tasi arrada, ${n - done - saw} tasi omborda.` : `Omborda ${raw()} yo‘q`}>
           {pos.map((p, k) => {
             const st = k < done ? 'done' : k < done + saw ? 'saw' : 'raw';
             const r2 = seeded(k * 31 + 11);
@@ -67,7 +68,7 @@ export function Wall({ inVol, doneVol, openVol, maxRows = 6 }: WallProps) {
               </div>
             );
           })}
-          {!n && <div style="position:absolute;inset:0 0 12px;display:grid;place-items:center;font-weight:600;opacity:.75">Omborda g‘o‘la yo‘q</div>}
+          {!n && <div style="position:absolute;inset:0 0 12px;display:grid;place-items:center;font-weight:600;opacity:.75">Omborda {raw()} yo‘q</div>}
           <div class="bed" />
         </div>
       )}

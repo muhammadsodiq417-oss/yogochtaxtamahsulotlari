@@ -1,7 +1,9 @@
 /* Biznes hisob-kitoblari. Hamma funksiya "toza": bazadan hisoblaydi, hech narsani o‘zgartirmaydi.
    Bekor qilingan (void) va o‘chirilgan (del) yozuvlar hisobga kirmaydi. */
 import type { DB, Load, Batch, Product, Employee, LoadRow, SellUnit, Base, Order, OrderLine, RecipeOut, Role } from '../data/types';
-import { convert, mulDivRound, pieceVol, priceByLen, priceByVol, fmtLen, M3, type Cur } from '../lib/num';
+import { convert, mulDivRound, pieceVol, priceByLen, priceByVol, fmtLen, fmtScaled, M3, type Cur } from '../lib/num';
+import { gostVolume } from '../lib/gost';
+import { raw, Raw } from '../lib/words';
 import { daysInMonth, startOfDay, startOfMonth, startOfNextMonth, DAY } from '../lib/dates';
 
 export const live = <T extends Base>(arr: T[]) => arr.filter((x) => !x.void && !x.del);
@@ -23,7 +25,7 @@ export function rateAt(db: DB, t: number): number {
 
 export const productPiece = (p: Pick<Product, 't' | 'w' | 'l'>) => pieceVol(p.t, p.w, p.l);
 
-/* ---------- G‘o‘la (xom ashyo) ---------- */
+/* ---------- Xom ashyo (yuk) ---------- */
 export interface LoadStat { load: Load; inVol: number; inCount: number; outVol: number; outCount: number; doneVol: number; openVol: number; restVol: number; restCount: number; restRows: LoadRow[]; adjVol: number }
 
 export function loadStats(db: DB): Map<string, LoadStat> {
@@ -65,12 +67,39 @@ export function batchStats(db: DB): Map<string, BatchStat> {
   return res;
 }
 
+/* ---------- Xom ashyo o‘lchami ---------- */
+/** mm → sm: 200 → "20", 25 → "2,5" */
+export const fmtSm = (mm: number) => fmtScaled(Math.round(mm), 1, 1, true);
+/** O‘lcham qatorining ko‘ndalang kesimi: "20×15 sm" */
+export const sizeText = (r: Pick<LoadRow, 'w' | 't'>) => `${fmtSm(r.w || 0)}×${fmtSm(r.t || 0)}\u00a0sm`;
+/** O‘lcham qatori: 1 dona hajmi, mm³ (uzunlik × eni × qalinligi) */
+export const sizePiece = (r: Pick<LoadRow, 'l' | 'w' | 't'>) => pieceVol(r.t || 0, r.w || 0, r.l || 0);
+/** Yuk qatoridagi 1 dona hajmi, mm³: o‘lcham bo‘yicha yoki GOST jadvalidan */
+export function rowPiece(load: Pick<Load, 'method' | 'len'>, r: LoadRow): number {
+  if (load.method === 'size') return sizePiece(r);
+  return gostVolume(r.d, load.len) || (r.n ? Math.round(r.vol / r.n) : 0);
+}
+/** Qator nomi: "20 sm" (GOST) yoki "6 m · 20×15 sm" (o‘lcham) */
+export const rowText = (load: Pick<Load, 'method'> | undefined, r: LoadRow) => (load?.method === 'size' ? `${fmtLen(r.l || 0)} · ${sizeText(r)}` : `${r.d}\u00a0sm`);
+/** Qatorlar qatnashadigan usullar */
+export const hasRows = (load: Pick<Load, 'method'> | undefined) => load?.method === 'gost' || load?.method === 'size';
+
 /* ---------- Xom yog‘och: turi va o‘lchami (oddiy so‘z bilan) ---------- */
-/** "Qarag‘ay, 6 m, 26–30 sm". rows berilsa — faqat shu diametrlar */
+/** "Qarag‘ay, 6 m, 26–30 sm" yoki "Qarag‘ay, 6 m, 20×15 sm". rows berilsa — faqat shu qatorlar */
 export function rawLabel(load: Pick<Load, 'species' | 'len' | 'rows' | 'method'> | undefined, rows?: LoadRow[]): string {
-  if (!load) return 'Xom yog‘och';
-  const parts = [load.species || 'Yog‘och', fmtLen(load.len)];
-  const ds = (rows && rows.length ? rows : load.method === 'gost' ? load.rows : []).filter((r) => r.n > 0).map((r) => r.d);
+  if (!load) return 'Xom ' + raw();
+  const src = (rows && rows.length ? rows : hasRows(load) ? load.rows : []).filter((r) => r.n > 0);
+  if (load.method === 'size') {
+    const parts = [load.species || Raw()];
+    const lens = [...new Set(src.map((r) => r.l || 0))];
+    const secs = [...new Set(src.map((r) => sizeText(r)))];
+    if (!src.length) parts.push(fmtLen(load.len));
+    else if (lens.length === 1) { parts.push(fmtLen(lens[0])); parts.push(secs.length > 3 ? `${secs.slice(0, 3).join(', ')}…` : secs.join(', ')); }
+    else { const t = src.map((r) => rowText(load, r)); parts.push(t.length > 3 ? `${t.slice(0, 3).join(', ')}…` : t.join(', ')); }
+    return parts.join(', ');
+  }
+  const parts = [load.species || Raw(), fmtLen(load.len)];
+  const ds = src.map((r) => r.d);
   if (ds.length) { const mn = Math.min(...ds), mx = Math.max(...ds); parts.push(mn === mx ? `${mn}\u00a0sm` : `${mn}–${mx}\u00a0sm`); }
   return parts.join(', ');
 }
@@ -214,7 +243,7 @@ export function flowTotals(db: DB, loadIds?: string[]): Flow {
   return f;
 }
 
-/** Soatlik oqim: [from, to] oralig‘ida har soat uchun arraga berilgan g‘o‘la va chiqqan tayyor mahsulot (mm³) */
+/** Soatlik oqim: [from, to] oralig‘ida har soat uchun arraga berilgan xom ashyo va chiqqan tayyor mahsulot (mm³) */
 export function hourly(db: DB, from: number, to: number) {
   const hours: { t: number; logVol: number; outVol: number; doneVol: number }[] = [];
   for (let t = from; t <= to; t += 3_600_000) hours.push({ t, logVol: 0, outVol: 0, doneVol: 0 });
@@ -298,7 +327,7 @@ export function payroll(db: DB, emp: Employee, from: number, to: number): PayCal
     const basis = emp.basis || 'm3_log';
     if (basis === 'm3_log') {
       for (const b of live(db.batches)) if (b.status === 'done' && b.doneAt && b.doneAt >= from && b.doneAt <= to && b.workers.includes(emp.id)) units += Math.round(b.vol / b.workers.length);
-      base = priceByVol(emp.rate, units); unitLabel = 'm³ g‘o‘la';
+      base = priceByVol(emp.rate, units); unitLabel = `m³ ${raw()}`;
     } else {
       for (const o of live(db.outputs)) if (o.at >= from && o.at <= to && o.workers.includes(emp.id)) units += basis === 'dona' ? o.dona / o.workers.length : Math.round(o.vol / o.workers.length);
       if (basis === 'dona') { base = Math.round(emp.rate * units); unitLabel = 'dona'; }
@@ -353,8 +382,8 @@ export function sumBy(rows: { cur: Cur; amt: number; sign?: number }[]): Bal {
 }
 
 /* ---------- Tannarx va foyda (taxminiy) ----------
-   G‘o‘la tannarxi: yukning 1 m³ narxi. Mahsulot tannarxi = sarflangan g‘o‘la hajmi ulushi bo‘yicha.
-   Bu yerda oddiy usul: davr sotuvi − davrda arraga berilgan g‘o‘la qiymati − harajatlar − ish haqi. */
+   Xom ashyo tannarxi: yukning 1 m³ narxi. Mahsulot tannarxi = sarflangan xom ashyo hajmi ulushi bo‘yicha.
+   Bu yerda oddiy usul: davr sotuvi − davrda arraga berilgan xom ashyo qiymati − harajatlar − ish haqi. */
 export function rawCostUZS(db: DB, from: number, to: number): number {
   const loads = byId(live(db.loads));
   let s = 0;
