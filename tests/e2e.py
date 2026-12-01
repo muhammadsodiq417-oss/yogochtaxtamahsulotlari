@@ -67,6 +67,8 @@ def run(viewport, tag):
         page.get_by_role('button', name='Mahsulot va stanok').click()
         page.get_by_role('button', name='Mahsulot', exact=True).click()
         fill_num(page, 'Sotuv narxi', '3 950 000')
+        fill_num(page, 'Arrachi haqi', '1 500')   # 1 dona taxta uchun arrachiga 1 500 so‘m
+        expect(page.locator('.sheet').get_by_text('15 000 so‘m')).to_be_visible()
         page.get_by_role('button', name='Saqlash').click()
         toast_has(page, 'Mahsulot saqlandi'); sheet_closed(page)
         page.get_by_role('button', name='Mahsulot', exact=True).click()
@@ -90,10 +92,11 @@ def run(viewport, tag):
         page.goto(URL + '#/staff')
         page.get_by_role('button', name=re.compile('^Hodim$')).click()
         field(page, 'Ismi').fill('Dilshod')
-        fill_num(page, '1 m³ uchun', '45 000')
+        expect(page.locator('.sheet .seg button.on', has_text='Mahsulot turiga qarab')).to_be_visible()
+        expect(page.locator('.sheet .alert', has_text='arrachi haqi mahsulotning o‘zida')).to_be_visible()
         page.get_by_role('button', name='Saqlash').click()
         toast_has(page, 'Hodim saqlandi')
-        step(f'{tag}: ishbay hodim')
+        step(f'{tag}: ishbay hodim (mahsulot turiga qarab)')
 
         # 5. Yuk qabul: 10 × 26 sm (tugma bilan), 2 × 30 sm (kiritish bilan)
         page.goto(URL + '#/loads/new')
@@ -145,6 +148,9 @@ def run(viewport, tag):
 
         # 6. Arraga berish: 10 × 26
         page.goto(URL + '#/saw')
+        expect(page.get_by_role('heading', name='Mahsulotlar va arrachi haqi')).to_be_visible()
+        expect(page.get_by_text('arrachiga 1 500 so‘m / dona')).to_be_visible()
+        expect(page.get_by_text('arrachi haqi belgilanmagan')).to_be_visible()   # brus
         page.get_by_role('button', name='Yog‘ochni arraga berish').click()
         page.locator('.sheet button', has_text='Dilshod').click()
         row26 = page.locator('.sheet .row', has_text='26 sm')
@@ -160,9 +166,11 @@ def run(viewport, tag):
         st.fill('100')
         page.locator('.sheet label.check').click()
         shot(page, f'{tag}-04-output')
+        expect(page.locator('.sheet').get_by_text('150 000 so‘m')).to_be_visible()   # 100 × 1 500
         page.get_by_role('button', name='Kiritish', exact=True).click()
-        toast_has(page, 'Kiritildi')
+        toast_has(page, 'Ish haqi: 150 000')
         expect(page.get_by_text(re.compile('Yakunlangan partiyalar'))).to_be_visible()
+        expect(page.get_by_text(re.compile(r'1 dona yog‘ochdan: 10 dona Taxta'))).to_be_visible()
         step(f'{tag}: tayyor mahsulot 100 dona, partiya yakunlandi')
         # ortiqcha chiqim bloklanishi
         page.get_by_role('button', name='Yog‘ochni arraga berish').click()
@@ -174,6 +182,7 @@ def run(viewport, tag):
         page.locator('.sheet select').nth(1).select_option(label='Brus 100×100×6000')
         page.locator('.sheet .stepper input').fill('20')
         expect(page.locator('.sheet .alert', has_text='oshib ketdi')).to_be_visible()
+        expect(page.locator('.sheet .alert.warn', has_text='arrachi haqi belgilanmagan')).to_be_visible()
         page.locator('.sheet .stepper input').fill('5')
         page.get_by_role('button', name='Kiritish', exact=True).click()
         toast_has(page, 'Kiritildi')
@@ -347,6 +356,17 @@ def run(viewport, tag):
         for k in ['Ishlab chiqarish', 'Savdo', 'Foyda va kassa', 'Qarzlar', 'Ombor', 'Ish haqi']:
             page.locator('.seg button', has_text=k).first.click()
             expect(page.locator('main h2').first).to_be_visible()
+        page.locator('.seg button', has_text='Ishlab chiqarish').first.click()
+        expect(page.get_by_role('heading', name=re.compile('Yuk bo‘yicha: kirdi'))).to_be_visible()
+        page.locator('.seg button', has_text='Kunlik').first.click()
+        daily = page.locator('section.daily')
+        expect(daily.get_by_text(re.compile(r'Arraga berildi: 12 dona yog‘och'))).to_be_visible()
+        expect(daily.get_by_text(re.compile(r'Dilshod: 163\s500'))).to_be_visible()
+        daily.get_by_role('button', name='Eshitish').click()
+        expect(daily.get_by_role('button', name='To‘xtatish')).to_be_visible()
+        daily.get_by_role('button', name='To‘xtatish').click()
+        shot(page, f'{tag}-11b-daily')
+        page.locator('.seg button', has_text='Ishlab chiqarish').first.click()
         page.locator('.seg button', has_text='Shu oy').first.click()
         with page.expect_download() as dl:
             page.get_by_role('button', name='Excel').click()
@@ -461,6 +481,11 @@ def run(viewport, tag):
         page.get_by_role('button', name='Kirish').click()
         expect(page.get_by_text('4 xonali PIN')).to_be_visible()
         pin(page, '4321'); pin(page, '4321')
+        page.goto(URL + '#/home')
+        expect(page.get_by_role('heading', name=re.compile('Mening ishim'))).to_be_visible()
+        expect(page.locator('.fig', has_text='ish haqi').locator('.b', has_text='163 500')).to_be_visible()   # 109 taxta × 1 500; brus uchun haq yo‘q
+        expect(page.get_by_text(re.compile('arrachi haqi belgilanmagan: Brus'))).to_be_visible()
+        shot(page, f'{tag}-12b-sawyer-home')
         page.goto(URL + '#/saw')
         card = page.locator('article.order')
         expect(card).to_be_visible()

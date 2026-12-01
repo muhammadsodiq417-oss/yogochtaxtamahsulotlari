@@ -24,7 +24,8 @@ export interface Settings extends Base {
   brandName: string;
   brandLogo?: string;   // data URL (kichraytirilgan)
   species: string[];
-  rawName?: string;        // xom ashyo nomi: "yog‘och" (standart), "g‘o‘la", "brus"…
+  rawName?: string;
+  reportTime?: string;     // kunlik hisobot eslatmasi, "20:00"        // xom ashyo nomi: "yog‘och" (standart), "g‘o‘la", "brus"…
   expenseCats: string[];
   lockMinutes: number;
   defaultCur: Cur;
@@ -41,14 +42,18 @@ export interface Product extends Base {
   species?: string;
   unit: SellUnit;                    // asosiy narx birligi
   price: number; cur: Cur;           // 1 birlik narxi (minor)
+  sawPay?: SawPay | null;            // arrachi haqi: shu mahsulotning 1 dona / 1 metr / 1 m³ i uchun
   active: boolean;
 }
+/** Arrachi haqi (so‘m): unit — dona, metr yoki m³; rate — 1 birlik uchun */
+export interface SawPay { unit: SellUnit; rate: number }
 export interface Machine extends Base { name: string; kind: string; active: boolean }
 export interface Supplier extends Base { name: string; phone?: string; note?: string; active: boolean }
 export interface Client extends Base { name: string; phone?: string; address?: string; note?: string; limit?: number; active: boolean }
 
 export type PayType = 'kunbay' | 'ishbay' | 'oylik';
-export type PieceBasis = 'm3_log' | 'm3_out' | 'dona';
+/** product — har mahsulotning o‘z arrachi haqi bo‘yicha (Mahsulot → Arrachi haqi) */
+export type PieceBasis = 'product' | 'm3_log' | 'm3_out' | 'dona';
 export interface Employee extends Base {
   name: string; phone?: string; position?: string;
   pay: PayType;

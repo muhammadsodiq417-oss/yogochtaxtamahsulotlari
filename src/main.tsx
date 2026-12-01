@@ -32,6 +32,7 @@ import { SettingsPage } from './pages/settings';
 import { AuditPage } from './pages/audit';
 import { startAutoAudit } from './data/auditRunner';
 import { autoBackup, loadBackupInfo } from './data/backup';
+import { startReportReminder } from './ui/daily';
 
 applyTheme();
 
@@ -69,7 +70,7 @@ function App() {
   useEffect(() => {
     if (ph === 'app' && !started) {
       started = true;
-      if (isBoss(role.value)) { void autoBackup().catch(() => {}); void startAutoAudit(); }
+      if (isBoss(role.value)) { void autoBackup().catch(() => {}); void startAutoAudit(); startReportReminder(); }
       void loadBackupInfo();
     }
   }, [ph]);

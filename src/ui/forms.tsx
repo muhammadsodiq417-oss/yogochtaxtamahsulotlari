@@ -7,9 +7,9 @@ import { db, put, update } from '../data/store';
 import { session, role, logEvent, createUser, changeOwnPassword, isServer, setLocalPassword } from '../data/auth';
 import { can, isBoss } from '../data/perm';
 import { settings, rate, maps, activeProducts, activeMachines, activeEmployees, fmtBal } from './hooks';
-import { loadStats, batchStats, productStock, clientBalances, supplierBalances, live, productPiece, qtyFrom, exactVol, lineOf, planFromRecipe, recipeShare, orderStats, visibleOrders, rawLabel, rowPiece, rowText, hasRows } from '../domain/calc';
+import { loadStats, batchStats, productStock, clientBalances, supplierBalances, live, productPiece, qtyFrom, exactVol, lineOf, planFromRecipe, recipeShare, orderStats, visibleOrders, rawLabel, rowPiece, rowText, hasRows, outputPay } from '../domain/calc';
 import { raw, Raw } from '../lib/words';
-import { convert, fmtAmt, fmtDona, fmtInt, fmtLen, fmtRate, fmtVol, fmtScaled, M3, mulDivRound, type Cur } from '../lib/num';
+import { convert, fmtAmt, fmtDona, fmtInt, fmtLen, fmtRate, fmtVol, fmtScaled, fmtUZS, M3, mulDivRound, type Cur } from '../lib/num';
 import { fmtDateTime, fmtRel, toLocalInput, fromLocalInput, dayKey, toDateInput, fromDateInput, fmtLong } from '../lib/dates';
 import { PAY_LABEL, ROLE_LABEL, type PayMethod, type Role, type SalaryKind, type PayType, type PieceBasis, type SellUnit, type LoadRow, type Product, type OrderLine, type RecipeOut } from '../data/types';
 import { go } from './router';
@@ -83,11 +83,13 @@ function BatchForm({ orderId }: { orderId?: string }) {
   const n = gost ? rows.reduce((a, r) => a + r.n, 0) : count;
   const avg = s && s.load.count ? Math.round(s.load.vol / s.load.count) : 0;
   const vol = gost ? rows.reduce((a, r) => a + r.vol, 0) : (manVol ?? avg * count);
-  const err = !s ? 'Yuk tanlang' : !machineId ? 'Stanok tanlang' : n <= 0 ? `${Raw()} sonini kiriting` : n > s.restCount ? `Omborda ${s.restCount} dona ${raw()} qolgan` : vol <= 0 ? 'Hajm noto‘g‘ri' : vol > s.restVol ? `Omborda ${fmtVol(s.restVol)} qolgan` : !workers.length ? 'Arrachini tanlang' : '';
+  const err = !s ? 'Yuk tanlang' : !machineId ? 'Stanok tanlang' : n <= 0 ? `${Raw()} sonini kiriting` : n > s.restCount ? `Omborda ${s.restCount} dona ${raw()} qolgan` : vol <= 0 ? 'Hajm noto‘g‘ri' : vol > s.restVol ? `Omborda ${fmtVol(s.restVol)} qolgan` : !workers.length && !(role.value === 'arrachi' && me.empId) ? 'Arrachini tanlang' : '';
   const orderLeft = ord ? Math.max(0, ord.order.inVol - ord.givenVol) : 0;
   const save = () => run(async () => {
     if (err) throw new Error(err);
-    await put('batches', { at, loadId, machineId, workers, rows, count: n, vol, status: 'open', ...(oid ? { orderId: oid } : {}) });
+    // Arrachi o‘zi uchun beradi: o‘zi partiyada bo‘lishi shart (ish haqi shunga yoziladi)
+    const ws = role.value === 'arrachi' && me.empId && !workers.includes(me.empId) ? [me.empId, ...workers] : workers;
+    await put('batches', { at, loadId, machineId, workers: ws, rows, count: n, vol, status: 'open', ...(oid ? { orderId: oid } : {}) });
     toast(`Arraga berildi: ${n} dona, ${fmtVol(vol)}`); closeDialog();
   });
   if (!loads.length) return <Sheet title="Arraga berish" onClose={closeDialog}><div class="empty"><b>Omborda {raw()} yo‘q</b><span>Avval yuk qabul qiling.</span>{can(role.value, 'loads') && <button class="btn pri" onClick={() => { closeDialog(); go('loads/new'); }}>Yuk qabul qilish</button>}</div></Sheet>;
@@ -137,7 +139,9 @@ function BatchForm({ orderId }: { orderId?: string }) {
 function OutputForm({ batchId }: { batchId?: string }) {
   const me = session.value!;
   const bst = batchStats(db.value);
-  const open = live(db.value.batches).filter((b) => b.status === 'open' && (!me.machineIds?.length || me.machineIds.includes(b.machineId))).sort((a, b) => b.at - a.at);
+  // Arrachi faqat o‘zi ishlayotgan partiyani ko‘radi (hodim kartasi bog‘langan bo‘lsa), aks holda o‘z stanoklari
+  const mineOnly = role.value === 'arrachi' && !!me.empId;
+  const open = live(db.value.batches).filter((b) => b.status === 'open' && (mineOnly ? b.workers.includes(me.empId!) : (!me.machineIds?.length || me.machineIds.includes(b.machineId)))).sort((a, b) => b.at - a.at);
   const [bid, setBid] = useState(batchId || open[0]?.id || '');
   const prods = activeProducts.value;
   const ost = orderStats(db.value);
@@ -153,16 +157,18 @@ function OutputForm({ batchId }: { batchId?: string }) {
   const planLine = os?.lines.find((l) => l.line.productId === pid);
   const p = maps.value.products.get(pid);
   const vol = p ? dona * productPiece(p) : 0;
+  const pay = p ? outputPay({ dona, vol }, p) : 0;
+  const workerByProduct = !!b && b.batch.workers.some((w) => { const e = maps.value.employees.get(w); return e?.pay === 'ishbay' && e.basis === 'product'; });
   const after = b ? b.outVol + vol : 0;
   const err = !b ? 'Partiyani tanlang' : !p ? 'Mahsulotni tanlang' : dona <= 0 ? 'Dona sonini kiriting' : after > b.batch.vol ? `Chiqim ${raw()} hajmidan (${fmtVol(b.batch.vol)}) oshib ketdi. Sonni tekshiring.` : '';
   const save = () => run(async () => {
     if (err) throw new Error(err);
     await put('outputs', { at, batchId: bid, machineId: b!.batch.machineId, productId: pid, dona, vol, workers: b!.batch.workers });
     if (close) await update('batches', bid, { status: 'done', doneAt: at });
-    toast(`Kiritildi: ${p!.name}, ${dona} dona`);
+    toast(`Kiritildi: ${p!.name}, ${dona} dona${pay ? `. Ish haqi: ${fmtUZS(pay)}` : ''}`);
     closeDialog();
   });
-  if (!open.length) return <Sheet title="Tayyor mahsulot" onClose={closeDialog}><div class="empty"><b>Arrada partiya yo‘q</b><span>Avval {raw()}ni arraga bering.</span><button class="btn pri" onClick={() => openDialog('batch')}>Arraga berish</button></div></Sheet>;
+  if (!open.length) return <Sheet title="Tayyor mahsulot" onClose={closeDialog}><div class="empty"><b>{mineOnly ? 'Sizda arrada partiya yo‘q' : 'Arrada partiya yo‘q'}</b><span>Avval {raw()}ni arraga bering.</span><button class="btn pri" onClick={() => openDialog('batch')}>Arraga berish</button></div></Sheet>;
   if (!prods.length) return <Sheet title="Tayyor mahsulot" onClose={closeDialog}><div class="empty"><b>Mahsulotlar ro‘yxati bo‘sh</b><span>Sozlamalarda taxta, brus kabi mahsulotlarni o‘lchami bilan qo‘shing.</span>{isBoss(role.value) && <button class="btn pri" onClick={() => openDialog('product')}>Mahsulot qo‘shish</button>}</div></Sheet>;
   return (
     <Sheet title="Tayyor mahsulot kiritish" onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} label="Kiritish" />}>
@@ -184,7 +190,10 @@ function OutputForm({ batchId }: { batchId?: string }) {
       {planLine && <div class="small">Buyruq: <b>{fmtInt(planLine.line.dona)} dona</b>, chiqdi {fmtInt(planLine.factDona)}, qoldi <b>{fmtInt(planLine.leftDona)}</b></div>}
       {os && !planLine && p && <div class="alert warn">Bu mahsulot buyruqda yo‘q. Kerak bo‘lsa baribir kiritishingiz mumkin.</div>}
       <Field label="Soni"><Stepper value={dona} onValue={setDona} /></Field>
-      {p && <div class="panel tint stack" style="gap:2px"><Kv k="Hajm" v={fmtVol(vol, 3)} /><Kv k="Uzunlik" v={fmtLen(dona * p.l)} /><Kv k="1 dona" v={fmtVol(productPiece(p), 4)} /></div>}
+      {p && <div class="panel tint stack" style="gap:2px"><Kv k="Hajm" v={fmtVol(vol, 3)} /><Kv k="Uzunlik" v={fmtLen(dona * p.l)} /><Kv k="1 dona" v={fmtVol(productPiece(p), 4)} />
+        {p.sawPay?.rate ? <Kv k={`Arrachi haqi (${fmtUZS(p.sawPay.rate)} / ${p.sawPay.unit === 'm3' ? 'm³' : p.sawPay.unit})`} v={b && b.batch.workers.length > 1 ? `${fmtUZS(pay)} ÷ ${b.batch.workers.length} = ${fmtUZS(Math.round(pay / b.batch.workers.length))}` : fmtUZS(pay)} /> : null}
+      </div>}
+      {p && !p.sawPay?.rate && workerByProduct && <div class="alert warn">Bu mahsulotga arrachi haqi belgilanmagan.{isBoss(role.value) ? ' Mahsulotni tahrirlab “Arrachi haqi”ni yozing.' : ' Admin belgilashi kerak.'}</div>}
       <When value={at} onChange={setAt} />
       <label class="check"><input type="checkbox" checked={close} onChange={(e) => setClose((e.target as HTMLInputElement).checked)} />Partiya tugadi (qolgani otxod va qipiq)</label>
       {err && dona > 0 && <div class="alert">{err}</div>}
@@ -481,6 +490,8 @@ function ProductForm({ id }: { id?: string }) {
   const [unit, setUnit] = useState<SellUnit>(cur?.unit || 'm3');
   const [pc, setPc] = useState<Cur>(cur?.cur || 'UZS');
   const [price, setPrice] = useState<number | null>(cur?.price ?? null);
+  const [payUnit, setPayUnit] = useState<SellUnit>(cur?.sawPay?.unit || 'dona');
+  const [payRate, setPayRate] = useState<number | null>(cur?.sawPay?.rate ?? null);
   const [busy, run] = useBusy();
   const auto = `${kind} ${t || 0}×${w || 0}×${l || 0}`;
   const finalName = (name.trim() || auto);
@@ -488,7 +499,7 @@ function ProductForm({ id }: { id?: string }) {
   const err = !t || !w || !l ? 'O‘lchamlarni kiriting (mm)' : t > 1000 || w > 1000 || l > 20000 ? 'O‘lcham juda katta' : price === null || price < 0 ? 'Narxni kiriting' : (db.value.products.some((p) => p.id !== id && !p.del && p.name === finalName) ? 'Bu nomli mahsulot bor' : '');
   const save = () => run(async () => {
     if (err) throw new Error(err);
-    const data = { name: finalName, t: t!, w: w!, l: l!, species, unit, price: price!, cur: pc, active: true };
+    const data = { name: finalName, t: t!, w: w!, l: l!, species, unit, price: price!, cur: pc, sawPay: payRate && payRate > 0 ? { unit: payUnit, rate: payRate } : null, active: true };
     if (id) await update('products', id, data); else await put('products', data);
     toast('Mahsulot saqlandi'); closeDialog();
   });
@@ -501,6 +512,15 @@ function ProductForm({ id }: { id?: string }) {
       {pv > 0 && <div class="panel tint stack" style="gap:2px"><Kv k="1 dona hajmi" v={fmtVol(pv, 4)} /><Kv k="1 m³ da" v={`${fmtScaled(mulDivRound(M3, 100, pv), 2, 2, true)} dona`} /><Kv k="1 dona uzunligi" v={fmtLen(l || 0)} /></div>}
       <Field label="Narx qaysi birlikda"><Seg value={unit} onChange={setUnit} options={[['m3', '1 m³'], ['dona', '1 dona'], ['metr', '1 metr']]} /></Field>
       <div class="grid2"><Field label="Valyuta"><Seg value={pc} onChange={(c) => { setPc(c); setPrice(null); }} options={CURS} /></Field><Field label="Sotuv narxi"><MoneyInput value={price} onValue={setPrice} cur={pc} /></Field></div>
+      <div class="panel stack" style="gap:8px">
+        <b>Arrachi haqi</b>
+        <span class="small muted">Arrachi shu mahsulotni kiritganda ish haqi o‘zi hisoblanadi. Bir partiyada bir necha arrachi bo‘lsa, teng bo‘linadi.</span>
+        <div class="grid2">
+          <Field label="Nima uchun"><Seg value={payUnit} onChange={setPayUnit} options={[['dona', '1 dona'], ['metr', '1 metr'], ['m3', '1 m³']]} /></Field>
+          <Field label="Arrachi haqi"><MoneyInput value={payRate} onValue={setPayRate} cur="UZS" placeholder="0" /></Field>
+        </div>
+        {payRate ? <span class="small">Masalan: 10 dona = <b>{fmtUZS(outputPay({ dona: 10, vol: 10 * pv }, { l: l || 0, sawPay: { unit: payUnit, rate: payRate } }))}</b></span> : <span class="small muted">Bo‘sh qolsa, bu mahsulot uchun arrachiga haq hisoblanmaydi.</span>}
+      </div>
     </Sheet>
   );
 }
@@ -527,12 +547,13 @@ function EmployeeForm({ id }: { id?: string }) {
   const [position, setPosition] = useState(cur?.position || 'Arrachi');
   const [pay, setPay] = useState<PayType>(cur?.pay || 'ishbay');
   const [rateV, setRate] = useState<number | null>(cur?.rate ?? null);
-  const [basis, setBasis] = useState<PieceBasis>(cur?.basis || 'm3_log');
+  const [basis, setBasis] = useState<PieceBasis>(cur?.basis || (cur ? 'm3_log' : 'product'));
   const [busy, run] = useBusy();
-  const err = name.trim().length < 2 ? 'Ismini kiriting' : !rateV || rateV <= 0 ? 'Stavkani kiriting' : '';
+  const byProduct = pay === 'ishbay' && basis === 'product';
+  const err = name.trim().length < 2 ? 'Ismini kiriting' : !byProduct && (!rateV || rateV <= 0) ? 'Stavkani kiriting' : '';
   const save = () => run(async () => {
     if (err) throw new Error(err);
-    const data = { name: name.trim(), phone: phone.trim() === '+998' ? '' : phone.trim(), position, pay, rate: rateV!, basis: pay === 'ishbay' ? basis : undefined, active: true };
+    const data = { name: name.trim(), phone: phone.trim() === '+998' ? '' : phone.trim(), position, pay, rate: byProduct ? 0 : rateV!, basis: pay === 'ishbay' ? basis : undefined, active: true };
     if (id) await update('employees', id, data); else await put('employees', data);
     toast('Hodim saqlandi'); closeDialog();
   });
@@ -542,8 +563,9 @@ function EmployeeForm({ id }: { id?: string }) {
       <Field label="Ismi"><input class="inp" value={name} autoFocus onInput={(e) => setName((e.target as HTMLInputElement).value)} /></Field>
       <div class="grid2"><Field label="Telefon"><input class="inp" type="tel" value={phone} onInput={(e) => setPhone((e.target as HTMLInputElement).value)} /></Field><Field label="Lavozimi"><Select value={position} onChange={setPosition} options={['Arrachi', 'Yordamchi', 'Omborchi', 'Sotuvchi', 'Haydovchi', 'Qorovul', 'Boshqa'].map((x) => [x, x])} /></Field></div>
       <Field label="Ish haqi turi"><Seg value={pay} onChange={setPay} options={[['kunbay', 'Kunbay'], ['ishbay', 'Ishbay'], ['oylik', 'Oylik']]} /></Field>
-      {pay === 'ishbay' && <Field label="Nima uchun to‘lanadi"><Seg value={basis} onChange={setBasis} options={[['m3_log', `Arralangan ${raw()} m³`], ['m3_out', 'Tayyor mahsulot m³'], ['dona', 'Tayyor mahsulot dona']]} /></Field>}
-      <Field label={rateLabel}><MoneyInput value={rateV} onValue={setRate} cur="UZS" /></Field>
+      {pay === 'ishbay' && <Field label="Nima uchun to‘lanadi"><Seg value={basis} onChange={setBasis} options={[['product', 'Mahsulot turiga qarab'], ['m3_log', `Arralangan ${raw()} m³`], ['m3_out', 'Tayyor mahsulot m³'], ['dona', 'Tayyor mahsulot dona']]} /></Field>}
+      {byProduct ? <div class="alert info">Har mahsulotning arrachi haqi mahsulotning o‘zida yoziladi (Arra sexi → Mahsulotlar yoki Sozlamalar → Mahsulot). Arrachi tayyor mahsulot kiritishi bilan ish haqi o‘zi hisoblanadi.</div>
+        : <Field label={rateLabel}><MoneyInput value={rateV} onValue={setRate} cur="UZS" /></Field>}
     </Sheet>
   );
 }

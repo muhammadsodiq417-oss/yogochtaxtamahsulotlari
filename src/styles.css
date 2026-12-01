@@ -311,3 +311,8 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 }
+
+/* Kunlik hisobot */
+.daily.due { border-color: var(--bark); box-shadow: 0 0 0 2px var(--pine-soft); }
+.daily-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.daily-sec { line-height: 1.45; }

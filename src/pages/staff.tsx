@@ -7,7 +7,8 @@ import { role, session, logEvent } from '../data/auth';
 import { can, isBoss } from '../data/perm';
 import { openDialog } from '../ui/dialog';
 import { payroll, live } from '../domain/calc';
-import { fmtUZS, fmtVol, fmtScaled, sum, fmtAmt } from '../lib/num';
+import { fmtUZS, fmtVol, fmtScaled, sum, fmtAmt, fmtInt } from '../lib/num';
+import { maps } from '../ui/hooks';
 import { rangeOf, fmtDateTime, fmtDate, dayKey } from '../lib/dates';
 import { PAY_LABEL } from '../data/types';
 import { go, back, route } from '../ui/router';
@@ -58,7 +59,7 @@ function EmpView({ id }: { id: string }) {
   const voidPay = async (pid: string) => { const reason = await ask({ title: 'Bekor qilish', input: 'Sababi', ok: 'Bekor qilish', danger: true }); if (!reason) return; await voidDoc('salaryPays', pid, reason); await logEvent('bekor', `Ish haqi amali bekor qilindi: ${reason}`); toast('Bekor qilindi'); };
   const deactivate = async () => { if (!(await ask({ title: 'Ishdan bo‘shatish', text: `${e.name} ro‘yxatdan chiqadi, tarix saqlanadi.`, ok: 'Tasdiqlash', danger: true }))) return; await update('employees', id, { active: false }); back('staff'); };
   return (
-    <Shell title={e.name} sub={`${e.position || ''}, ${PAY_TXT[e.pay]}: ${fmtUZS(e.rate)}${e.pay === 'ishbay' ? (e.basis === 'dona' ? ' / dona' : ' / m³') : e.pay === 'kunbay' ? ' / kun' : ' / oy'}`} actions={<button class="icon-btn" aria-label="Orqaga" onClick={() => back('staff')}><Icon name="chevL" /></button>}>
+    <Shell title={e.name} sub={`${e.position || ''}, ${PAY_TXT[e.pay]}: ${e.pay === 'ishbay' && e.basis === 'product' ? 'mahsulot turiga qarab' : fmtUZS(e.rate) + (e.pay === 'ishbay' ? (e.basis === 'dona' ? ' / dona' : ' / m³') : e.pay === 'kunbay' ? ' / kun' : ' / oy')}`} actions={<button class="icon-btn" aria-label="Orqaga" onClick={() => back('staff')}><Icon name="chevL" /></button>}>
       <RangePick value={range} onChange={setRange} />
       <div class="figs">
         <div class="fig"><span class="l">Ish</span><span class="b">{units(p.units, p.unitLabel)}</span><span class="n">{p.unitLabel}</span></div>
@@ -78,12 +79,18 @@ function EmpView({ id }: { id: string }) {
         {e.pay !== 'ishbay' && <section class="stack" style="gap:6px"><h2 style="font-size:17px">Davomat</h2>
           {att.length ? att.map((a) => <div key={a.id} class="kv"><span>{fmtDate(new Date(a.day + 'T12:00').getTime())}</span><span>{a.part === 1 ? 'Keldi' : a.part === 0.5 ? 'Yarim kun' : 'Kelmadi'}</span></div>) : <Empty title="Davomat belgilanmagan" />}
         </section>}
+        {p.lines && <section class="stack" style="gap:6px"><h2 style="font-size:17px">Mahsulot bo‘yicha ish haqi</h2>
+          {p.lines.length ? <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Mahsulot</th><th class="r">Dona</th><th class="r">Narx</th><th class="r">Haq</th></tr></thead>
+            <tbody>{p.lines.map((l) => { const pr = maps.value.products.get(l.productId); return <tr key={l.productId}><td>{pr?.name || '—'}</td><td class="r">{fmtInt(Math.round(l.dona * 10) / 10)}</td><td class="r">{pr?.sawPay?.rate ? `${fmtUZS(pr.sawPay.rate)} / ${pr.sawPay.unit === 'm3' ? 'm³' : pr.sawPay.unit}` : '—'}</td><td class="r"><b>{fmtUZS(l.sum)}</b></td></tr>; })}</tbody>
+            <tfoot><tr><td>Jami</td><td class="r">{fmtInt(Math.round(p.units))}</td><td /><td class="r">{fmtUZS(p.base)}</td></tr></tfoot></table></div> : <Empty title="Bu davrda mahsulot kiritilmagan" />}
+          {p.missing && p.missing.length > 0 && <div class="alert warn">Arrachi haqi belgilanmagan mahsulotlar: {p.missing.map((id) => maps.value.products.get(id)?.name).join(', ')}. Ular uchun haq hisoblanmadi.</div>}
+        </section>}
         {e.pay === 'ishbay' && <section class="stack" style="gap:6px"><h2 style="font-size:17px">Arralangan partiyalar</h2>
           {shownW.length ? shownW.map((b) => <div key={b.id} class="kv"><span>{fmtDateTime(b.doneAt || b.at)}, {b.workers.length} kishi</span><span>{fmtVol(Math.round(b.vol / b.workers.length))}</span></div>) : <Empty title="Bu davrda ish yo‘q" />}
           {moreW}
         </section>}
       </div>
-      <p class="small muted">Hisob formulasi: {e.pay === 'kunbay' ? 'kunlik haqi × kelgan kunlar (yarim kun = 0,5)' : e.pay === 'oylik' ? 'oylik maosh, to‘liq bo‘lmagan oy kunlar ulushi bo‘yicha' : e.basis === 'dona' ? '1 dona narxi × tayyor mahsulot (partiyadagi ishchilar soniga bo‘linadi)' : '1 m³ narxi × arralangan hajm (partiyadagi ishchilar soniga teng bo‘linadi)'}, + bonus − jarima. Bugun: {dayKey(Date.now())}.</p>
+      <p class="small muted">Hisob formulasi: {e.pay === 'kunbay' ? 'kunlik haqi × kelgan kunlar (yarim kun = 0,5)' : e.pay === 'oylik' ? 'oylik maosh, to‘liq bo‘lmagan oy kunlar ulushi bo‘yicha' : e.basis === 'product' ? 'har mahsulotning arrachi haqi (1 dona, 1 metr yoki 1 m³ uchun) × chiqargan miqdori (partiyadagi ishchilar soniga teng bo‘linadi)' : e.basis === 'dona' ? '1 dona narxi × tayyor mahsulot (partiyadagi ishchilar soniga bo‘linadi)' : '1 m³ narxi × arralangan hajm (partiyadagi ishchilar soniga teng bo‘linadi)'}, + bonus − jarima. Bugun: {dayKey(Date.now())}.</p>
     </Shell>
   );
 }

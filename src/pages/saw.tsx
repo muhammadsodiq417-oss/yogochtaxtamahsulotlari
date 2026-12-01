@@ -6,14 +6,33 @@ import { HourBars } from '../ui/wall';
 import { db, update, voidDoc } from '../data/store';
 import { role, session, logEvent } from '../data/auth';
 import { can, isBoss } from '../data/perm';
-import { maps, activeMachines, activeEmployees } from '../ui/hooks';
+import { maps, activeMachines, activeEmployees, activeProducts } from '../ui/hooks';
 import { openDialog } from '../ui/dialog';
-import { batchStats, live, hourly, payroll, orderStats, visibleOrders, rawLabel, sawFlow, type OrderStat } from '../domain/calc';
+import { batchStats, live, hourly, payroll, orderStats, visibleOrders, rawLabel, sawFlow, outLines, perPiece, type OrderStat } from '../domain/calc';
 import { fmtVol, fmtUZS, fmtScaled, fmtInt, fmtLen, mulDivRound, sum } from '../lib/num';
 import { startOfDay, DAY, fmtRel, durationText, fmtTime, startOfMonth } from '../lib/dates';
 import { raw, Raw } from '../lib/words';
 
 const pct = (a: number, b: number) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0);
+
+/** Admin: arradan chiqadigan mahsulotlar va har birining arrachi haqi */
+function ProductsPanel() {
+  const prods = activeProducts.value;
+  const payTxt = (p: (typeof prods)[number]) => (p.sawPay?.rate ? `arrachiga ${fmtUZS(p.sawPay.rate)} / ${p.sawPay.unit === 'm3' ? 'm³' : p.sawPay.unit}` : 'arrachi haqi belgilanmagan');
+  return (
+    <section class="stack" style="gap:8px">
+      <div class="sec-h"><h2>Mahsulotlar va arrachi haqi</h2><button class="btn sm" onClick={() => openDialog('product')}><Icon name="plus" size={16} />Mahsulot</button></div>
+      {prods.length ? (
+        <div class="list">{prods.map((p) => (
+          <button key={p.id} class="li" onClick={() => openDialog('product', { id: p.id })}>
+            <span class="t">{p.name}</span><span class={'v' + (p.sawPay?.rate ? '' : ' debt')} style="font-size:14px">{p.sawPay?.rate ? fmtUZS(p.sawPay.rate) : '—'}</span>
+            <span class="s">{payTxt(p)}</span><span class="vs"><Icon name="edit" size={16} /></span>
+          </button>
+        ))}</div>
+      ) : <Empty title="Mahsulot yo‘q" text="Arradan chiqadigan taxta, brus, reyka kabi mahsulotlarni o‘lchami bilan qo‘shing va arrachi haqini yozing (1 dona, 1 metr yoki 1 m³ uchun)." action={<button class="btn pri" onClick={() => openDialog('product')}>Mahsulot qo‘shish</button>} />}
+    </section>
+  );
+}
 
 /** Buyruq kartasi: nima kiradi → nima chiqadi, reja va haqiqat */
 function OrderCard({ s }: { s: OrderStat }) {
@@ -79,6 +98,11 @@ export function SawPage() {
   const [period, setPeriod] = useState<'day' | 'week' | 'month'>('day');
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 30_000); return () => clearInterval(t); }, []);
   const bs = batchStats(d);
+  // "1 dona yog‘ochdan: 4 dona Taxta…, 1 dona Brus…" (yakunlangan partiya bo‘yicha o‘rtacha)
+  const piece = (bid: string, count: number) => {
+    const pp = perPiece(outLines(d, live(d.outputs).filter((o) => o.batchId === bid)), count);
+    return pp.length ? `. 1 dona ${raw()}dan: ${pp.map((x) => `${String(x.dona).replace('.', ',')} dona ${maps.value.products.get(x.productId)?.name || ''}`).join(', ')}` : '';
+  };
   const day = startOfDay(Date.now());
   const batches = live(d.batches);
   const machines = activeMachines.value.filter((m) => !me.machineIds?.length || me.machineIds.includes(m.id));
@@ -112,6 +136,8 @@ export function SawPage() {
         {can(r, 'batches') && <button class={'btn' + (can(r, 'orders') ? '' : ' pri')} onClick={() => openDialog('batch')}><Icon name="saw" size={18} />{Raw()}ni arraga berish</button>}
         {can(r, 'outputs') && <button class="btn" onClick={() => openDialog('output')}><Icon name="out" size={18} />Tayyor mahsulot kiritish</button>}
       </div>
+
+      {isBoss(r) && <ProductsPanel />}
 
       {(myOrders.length > 0 || isBoss(r)) && (
         <section class="stack" style="gap:8px">
@@ -195,7 +221,7 @@ export function SawPage() {
             <div class="sec-h"><h2>Ishbay haqi</h2><span class="small muted">bugun / shu oy</span></div>
             {pieceWorkers.map((e) => {
               const t = payroll(d, e, day, day + DAY - 1), mo = payroll(d, e, startOfMonth(Date.now()), Date.now());
-              return <div key={e.id} class="li" style="cursor:default"><span class="t">{e.name}</span><span class="v">{fmtUZS(t.base)}</span><span class="s">{e.basis === 'dona' ? `${Math.round(t.units)} dona` : fmtVol(t.units)} bugun</span><span class="vs">oy: {fmtUZS(mo.earned)}</span></div>;
+              return <div key={e.id} class="li" style="cursor:default"><span class="t">{e.name}</span><span class="v">{fmtUZS(t.base)}</span><span class="s">{e.basis === 'dona' || e.basis === 'product' ? `${fmtInt(Math.round(t.units))} dona` : fmtVol(t.units)} bugun{e.basis === 'product' ? ', mahsulot turiga qarab' : ''}</span><span class="vs">oy: {fmtUZS(mo.earned)}</span></div>;
             })}
           </section>
         )}
@@ -203,7 +229,7 @@ export function SawPage() {
           <div class="sec-h"><h2>Yakunlangan partiyalar</h2></div>
           {shownDone.length ? shownDone.map((b) => {
             const st = bs.get(b.id)!;
-            return <div key={b.id} class="li" style="cursor:default"><span class="t">{maps.value.machines.get(b.machineId)?.name}: {rawLabel(maps.value.loads.get(b.loadId), b.rows)}, {b.count} dona {fmtVol(b.vol)}</span><span class="v">{Math.round(st.yieldPct * 1000) / 10}%</span><span class="s">{fmtRel(b.doneAt || b.at)}, mahsulot {fmtVol(st.outVol)}, otxod {fmtVol(st.waste)}</span><span class="vs">chiqim</span></div>;
+            return <div key={b.id} class="li" style="cursor:default"><span class="t">{maps.value.machines.get(b.machineId)?.name}: {rawLabel(maps.value.loads.get(b.loadId), b.rows)}, {b.count} dona {fmtVol(b.vol)}</span><span class="v">{Math.round(st.yieldPct * 1000) / 10}%</span><span class="s">{fmtRel(b.doneAt || b.at)}, mahsulot {fmtVol(st.outVol)}, otxod {fmtVol(st.waste)}{piece(b.id, b.count)}</span><span class="vs">chiqim</span></div>;
           }) : <Empty title="Hali yakunlangan partiya yo‘q" />}
           {more}
         </section>

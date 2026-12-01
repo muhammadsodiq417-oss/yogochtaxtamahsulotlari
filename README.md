@@ -8,15 +8,16 @@ Yog‘ochga ishlov berish va uning savdosi uchun web ilova. Telefon va kompyuter
 
 - **Yuk qabul.** Ta’minotchidan kelgan yuk mashinasi. Asosiy usul — **o‘lcham bo‘yicha**: uzunlik (m) × eni (sm) × qalinligi (sm) × soni = hajm m³ o‘zi hisoblanadi; bir yukda bir nechta o‘lcham bo‘lishi mumkin. Dumaloq yog‘och uchun diametr va soni bo‘yicha **GOST 2708-75** jadvali (3–6,5 m, 8–80 sm). Yoki hajm qo‘lda yoziladi. Narx $ yoki so‘mda, to‘langan qismi, qolgani ta’minotchiga qarz.
 - **Xom ashyo nomi.** Standart “yog‘och”; Sozlamalar → Mahsulot va stanok bo‘limida “g‘o‘la”, “brus” va hokazoga o‘zgartiriladi, butun ilovada shu so‘z chiqadi.
-- **Arra sexi.** G‘o‘lani stanokka berish (qaysi yukdan, qaysi diametrdan nechta), arrachilar, tayyor mahsulotni kiritish, partiyani yakunlash. Chiqim foizi, otxod va qipiq avtomatik. Bosh panelda **yuk devori**: arradan o‘tgani, arradagisi va omborda qolgani soatlik oqim bilan.
+- **Arra sexi.** Admin mahsulotlarni (taxta, brus, reyka…) o‘lchami va **arrachi haqi** bilan qo‘shadi: 1 dona, 1 metr yoki 1 m³ uchun. Arrachi yukdan xom ashyoni arraga oladi (qaysi o‘lchamdan / diametrdan nechta), keyin qaysi mahsulotdan nechta chiqqanini kiritadi — ish haqi **mahsulot turiga qarab o‘zi hisoblanadi** (partiyada bir necha kishi bo‘lsa teng bo‘linadi). Partiyani yakunlash: chiqim foizi, otxod va qipiq, “1 dona xom ashyodan nima chiqdi” avtomatik. Bosh panelda yuk devori: arradan o‘tgani, arradagisi va omborda qolgani soatlik oqim bilan.
 - **O‘lchov birliklari.** Mahsulot o‘lchami (mm) bo‘yicha m³, metr va dona bir-biriga aniq aylanadi.
 - **Ombor.** Tayyor mahsulot va g‘o‘la qoldig‘i; har mahsulot harakati: boshlang‘ich + kirim − sotuv + qaytarish ± sanoq = yakuniy. Manfiy qoldiq bloklanadi.
 - **Savdo.** Mijoz, mahsulotlar (dona, m³ yoki metrda), chegirma, naqd/karta/Click/Payme/o‘tkazma, nasiya va muddat, nasiya chegarasi, chek (chop etish, Telegram uchun nusxa). **Qaytarish (vozvrat)** sotuvdan yoki alohida.
 - **Mijozlar va ta’minotchilar bazasi.** Qarz ikki valyutada, akt sverka (boshlang‘ich qoldiq, harakatlar, yakuniy qoldiq), muddati o‘tgan nasiyalar.
 - **Harajatlar.** Turlari bo‘yicha.
-- **Hodimlar.** Kunbay (davomat bo‘yicha), ishbay (arralangan g‘o‘la m³, tayyor mahsulot m³ yoki dona; partiyadagi ishchilar soniga teng bo‘linadi), oylik (to‘liq bo‘lmagan oy kunlar ulushi bilan). Avans, ish haqi, bonus, jarima.
+- **Hodimlar.** Kunbay (davomat bo‘yicha), ishbay: **mahsulot turiga qarab** (har mahsulotning arrachi haqi × chiqargan miqdori) yoki arralangan xom ashyo m³, tayyor mahsulot m³ yoki dona; partiyadagi ishchilar soniga teng bo‘linadi. Oylik (to‘liq bo‘lmagan oy kunlar ulushi bilan). Avans, ish haqi, bonus, jarima. Arrachi o‘z telefonida “Mening ishim”: bugun qaysi mahsulotdan nechta chiqardi va qancha ish haqi oldi.
 - **Dollar kursi** qo‘lda belgilanadi; har amal o‘z vaqtidagi kurs bilan saqlanadi.
 - **Hisobotlar.** Ishlab chiqarish (kun va soat bo‘yicha), savdo, foyda va kassa, qarzlar, ombor, ish haqi. **Excel, CSV, PDF** ga saqlash. Davr soatigacha tanlanadi.
+- **Kunlik hisobot.** Bosh panelda va Hisobotlar → Kunlik: yuk qabul, arraga berilgan, chiqqan mahsulot, chiqim va otxod, arrachilar ish haqi, savdo, harajat, ombor — oddiy jumlalar bilan. **“Eshitish”** tugmasi ovoz chiqarib o‘qiydi (raqamlar o‘zbekcha so‘z bilan; o‘zbekcha ovoz bo‘lmasa rus ovozi kirill yozuvida o‘qiydi; eng yaxshi ovoz — Microsoft Edge). Admin Sozlamalar → Umumiy → Kunlik hisobotda vaqtni belgilaydi: shu vaqtda eslatma va bildirishnoma chiqadi. Ishlab chiqarish hisobotida har yuk bo‘yicha “kirdi → arraga → chiqdi” jadvali.
 - **Audit (mustaqil tekshiruv).** Har kuni avtomatik va istalgan payt qo‘lda. 23 ta tekshiruv: sotuv = mahsulotlar − chegirma = to‘lov + nasiya, GOST hajmi, yuk summasi, kurs bo‘yicha o‘tkazish, arraga ortiqcha berish, ombor ikki usulda, qarzlar ikki usulda, kassa sanog‘i farqi, takroriy amallar, kursning keskin o‘zgarishi, **yopilgan kun keyin o‘zgartirilgani** va boshqalar. Nomuvofiqlik farqi va yozuvlar ID si bilan yoziladi, jimgina tuzatilmaydi, faqat admin izoh bilan yopadi.
 - **Kassa va bank** alohida: boshlang‘ich qoldiq, kassa amallari (naqd → bank, egasi oldi/qo‘ydi), kassani sanash.
 - **Zaxira.** Har kuni avtomatik (qurilmada 7 kunlik), faylga yuklab olish, SHA-256 nazorat summasi bilan tekshirish va tiklash (tiklash sinovi tugmasi bor).
@@ -71,7 +72,7 @@ GitHub Pages manzili (`muhammadsodiq417-oss.github.io/yogochtaxtamahsulotlari`) 
 npm ci
 npm run dev          # ishlab chiqish
 npm run typecheck    # tiplar
-npm test             # 99 ta unit va integratsiya testi
+npm test             # 108 ta unit va integratsiya testi
 npx vite-node tools/gen-rules.ts   # firestore.rules ni yangilash
 VITE_LOCAL_ONLY=1 npm run build && npx vite preview --port 4173 &
 python3 tests/e2e.py # brauzerda to‘liq sinov (telefon va kompyuter); boshqa brauzer: CHROME_PATH=/usr/bin/google-chrome

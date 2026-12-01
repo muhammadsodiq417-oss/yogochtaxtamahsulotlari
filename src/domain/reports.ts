@@ -1,7 +1,7 @@
 /* Hisobot jadvallari: ekranda ko‘rsatish va Excel/CSV/PDF ga chiqarish uchun bitta manba */
 import type { DB } from '../data/types';
 import { PAY_LABEL } from '../data/types';
-import { live, byId, payroll, productStock, clientBalances, supplierBalances, loadStats, cashflow, currentRate, productPiece, balToUZS, sawFlow, orderStats, rawLabel } from './calc';
+import { live, byId, payroll, productStock, clientBalances, supplierBalances, loadStats, cashflow, currentRate, productPiece, balToUZS, sawFlow, orderStats, rawLabel, loadOutcome } from './calc';
 import { profit, tills, cogs } from './finance';
 import { convert, fmtVol, fmtAmt, fmtLen, fmtInt, fmtScaled, mulDivRound, sum, M3, type Cur } from '../lib/num';
 import { dayKey, fmtDateTime, fmtDate, DAY, startOfDay } from '../lib/dates';
@@ -62,7 +62,19 @@ export function productionReport(db: DB, from: number, to: number): Table[] {
     for (const ln of s.lines) ordRows.push([fmtDateTime(s.order.at), s.order.raw || rawLabel(lm.get(s.order.loadId)), v2(s.order.inVol), pm.get(ln.line.productId)?.name || '—', fmtInt(ln.line.dona), fmtInt(ln.factDona), s.order.status === 'done' ? 'yopilgan' : s.complete ? 'bajarildi' : 'jarayonda']);
   }
   const ordT: Table = { title: 'Arrachilarga buyruqlar', cols: ['Vaqt', 'Xom yog‘och', 'Kiradi, m³', 'Mahsulot', 'Reja, dona', 'Chiqdi, dona', 'Holati'], num: [false, false, true, false, true, true, false], rows: ordRows };
-  return [summary, timeT, rawT, prod, ordT, mach, loadT];
+  // Yuk bo‘yicha natija: davrda kelgan yoki davrda arraga berilgan har bir yuk (yuk bo‘yicha jami, davrdan qat’i nazar)
+  const ids = new Set([...loads.map((l) => l.id), ...given.map((b) => b.loadId), ...outs.map((o) => batches.find((b) => b.id === o.batchId)?.loadId || '')]);
+  const resRows: Cell[][] = [];
+  const lst = loadStats(db);
+  for (const id of ids) {
+    const o = loadOutcome(db, id, lst);
+    if (!o) continue;
+    const l = o.stat.load;
+    resRows.push([fmtDateTime(l.at), sm.get(l.supplierId)?.name || '', rawLabel(l), `${fmtInt(o.stat.inCount)} / ${v2(o.stat.inVol)}`, `${fmtInt(o.stat.outCount)} / ${v2(o.stat.outVol)}`,
+      o.outs.map((x) => `${pm.get(x.productId)?.name || '—'} ${fmtInt(x.dona)}`).join('; ') || '—', v2(o.outVol), o.doneVol ? pctTxt(o.doneOutVol, o.doneVol) : '—', v2(o.stat.restVol)]);
+  }
+  const resT: Table = { title: `Yuk bo‘yicha: kirdi → arraga → chiqdi`, cols: ['Yuk', 'Ta’minotchi', 'Xom ashyo', 'Kelgan, dona / m³', 'Arraga, dona / m³', 'Chiqqan mahsulot (dona)', 'Mahsulot, m³', 'Chiqim', 'Qoldi, m³'], num: [false, false, false, true, true, false, true, true, true], rows: resRows, note: 'Har yuk bo‘yicha boshidan jami. Chiqim — yakunlangan partiyalar bo‘yicha: mahsulot ÷ arraga berilgan.' };
+  return [summary, resT, timeT, rawT, prod, ordT, mach, loadT];
 }
 
 export function salesReport(db: DB, from: number, to: number): Table[] {
@@ -138,7 +150,7 @@ export function stockReport(db: DB, to: number): Table[] {
 export function payrollReport(db: DB, from: number, to: number): Table[] {
   const emps = live(db.employees);
   const rows = emps.map((e) => ({ e, p: payroll(db, e, from, to) })).filter((x) => x.e.active || x.p.earned || x.p.paid);
-  return [{ title: 'Ish haqi', cols: ['Hodim', 'Turi', 'Ish', 'Stavka', 'Hisoblandi', 'Berildi', 'Qoldi'], num: [false, false, true, true, true, true, true], rows: rows.map(({ e, p }) => [e.name, e.pay, p.unitLabel.startsWith('m³') ? v2(p.units) : `${Math.round(p.units * 10) / 10} ${p.unitLabel}`, fmtInt(e.rate), fmtInt(p.earned), fmtInt(p.paid), fmtInt(p.balance)]), foot: ['Jami', '', '', '', fmtInt(sum(rows.map((x) => x.p.earned))), fmtInt(sum(rows.map((x) => x.p.paid))), fmtInt(sum(rows.map((x) => x.p.balance)))] }];
+  return [{ title: 'Ish haqi', cols: ['Hodim', 'Turi', 'Ish', 'Stavka', 'Hisoblandi', 'Berildi', 'Qoldi'], num: [false, false, true, true, true, true, true], rows: rows.map(({ e, p }) => [e.name, e.pay, p.unitLabel.startsWith('m³') ? v2(p.units) : `${Math.round(p.units * 10) / 10} ${p.unitLabel}`, e.pay === 'ishbay' && e.basis === 'product' ? 'mahsulot bo‘yicha' : fmtInt(e.rate), fmtInt(p.earned), fmtInt(p.paid), fmtInt(p.balance)]), foot: ['Jami', '', '', '', fmtInt(sum(rows.map((x) => x.p.earned))), fmtInt(sum(rows.map((x) => x.p.paid))), fmtInt(sum(rows.map((x) => x.p.balance)))] }];
 }
 
 export { dayKey, M3 };

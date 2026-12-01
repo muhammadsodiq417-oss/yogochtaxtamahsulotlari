@@ -1,6 +1,6 @@
 /* Biznes hisob-kitoblari. Hamma funksiya "toza": bazadan hisoblaydi, hech narsani o‘zgartirmaydi.
    Bekor qilingan (void) va o‘chirilgan (del) yozuvlar hisobga kirmaydi. */
-import type { DB, Load, Batch, Product, Employee, LoadRow, SellUnit, Base, Order, OrderLine, RecipeOut, Role } from '../data/types';
+import type { DB, Load, Batch, Product, Employee, LoadRow, SellUnit, Base, Order, OrderLine, RecipeOut, Role, Output } from '../data/types';
 import { convert, mulDivRound, pieceVol, priceByLen, priceByVol, fmtLen, fmtScaled, M3, type Cur } from '../lib/num';
 import { gostVolume } from '../lib/gost';
 import { raw, Raw } from '../lib/words';
@@ -52,6 +52,51 @@ export function loadStats(db: DB): Map<string, LoadStat> {
     s.restRows = s.restRows.filter((r) => r.n > 0);
   }
   return res;
+}
+
+/* ---------- Yuk natijasi: kirdi → arraga → chiqdi ---------- */
+export interface OutLine { productId: string; dona: number; len: number; vol: number }
+/** Tayyor mahsulotlarni mahsulot bo‘yicha jamlash */
+export function outLines(db: DB, outs: Output[]): OutLine[] {
+  const prods = byId(db.products);
+  const m = new Map<string, OutLine>();
+  for (const o of outs) {
+    const x = m.get(o.productId) || { productId: o.productId, dona: 0, len: 0, vol: 0 };
+    x.dona += o.dona; x.vol += o.vol; x.len += o.dona * (prods.get(o.productId)?.l || 0);
+    m.set(o.productId, x);
+  }
+  return [...m.values()].sort((a, b) => b.vol - a.vol);
+}
+export interface LoadOutcome {
+  stat: LoadStat;
+  batches: Batch[];
+  outs: OutLine[]; outVol: number; outDona: number;       // hamma partiyalardan chiqqan mahsulot
+  doneCount: number; doneVol: number;                     // yakunlangan partiyalarga berilgan xom ashyo
+  doneOuts: OutLine[]; doneOutVol: number;                // yakunlangan partiyalardan chiqqan mahsulot
+  waste: number; yieldPct: number;                        // otxod va chiqim (faqat yakunlanganlar bo‘yicha)
+}
+export function loadOutcome(db: DB, loadId: string, stats?: Map<string, LoadStat>): LoadOutcome | null {
+  const stat = (stats || loadStats(db)).get(loadId);
+  if (!stat) return null;
+  const batches = live(db.batches).filter((b) => b.loadId === loadId);
+  const ids = new Set(batches.map((b) => b.id));
+  const done = batches.filter((b) => b.status === 'done');
+  const doneIds = new Set(done.map((b) => b.id));
+  const outsAll = live(db.outputs).filter((o) => ids.has(o.batchId));
+  const doneOutsAll = outsAll.filter((o) => doneIds.has(o.batchId));
+  const outs = outLines(db, outsAll), doneOuts = outLines(db, doneOutsAll);
+  const doneVol = done.reduce((a, b) => a + b.vol, 0);
+  const doneOutVol = doneOuts.reduce((a, o) => a + o.vol, 0);
+  return {
+    stat, batches, outs, outVol: outs.reduce((a, o) => a + o.vol, 0), outDona: outs.reduce((a, o) => a + o.dona, 0),
+    doneCount: done.reduce((a, b) => a + b.count, 0), doneVol, doneOuts, doneOutVol,
+    waste: Math.max(0, doneVol - doneOutVol), yieldPct: doneVol ? doneOutVol / doneVol : 0,
+  };
+}
+/** "1 dona xom ashyodan": har mahsulotdan o‘rtacha nechta dona (1 kasr bilan) */
+export function perPiece(lines: OutLine[], rawCount: number): { productId: string; dona: number }[] {
+  if (!rawCount) return [];
+  return lines.filter((l) => l.dona > 0).map((l) => ({ productId: l.productId, dona: Math.round((l.dona * 10) / rawCount) / 10 }));
 }
 
 /* ---------- Partiyalar ---------- */
@@ -317,15 +362,47 @@ export function overdue(db: DB, now = Date.now()) {
 }
 
 /* ---------- Hodimlar ish haqi ---------- */
-export interface PayCalc { earned: number; base: number; units: number; unitLabel: string; bonus: number; fine: number; paid: number; balance: number; days: number }
+/** Mahsulot bo‘yicha ishbay: qaysi mahsulotdan qancha va qancha pul (hodim ulushi) */
+export interface PayLine { productId: string; dona: number; len: number; vol: number; sum: number }
+export interface PayCalc { earned: number; base: number; units: number; unitLabel: string; bonus: number; fine: number; paid: number; balance: number; days: number; lines?: PayLine[]; missing?: string[] }
+
+/** Tayyor mahsulot uchun arrachi haqi (butun partiya uchun, so‘m): dona × narx, metr × narx yoki m³ × narx */
+export function outputPay(o: Pick<Output, 'dona' | 'vol'>, p: Pick<Product, 'l' | 'sawPay'> | undefined): number {
+  const sp = p?.sawPay;
+  if (!sp || !(sp.rate > 0)) return 0;
+  if (sp.unit === 'dona') return Math.round(sp.rate * o.dona);
+  if (sp.unit === 'metr') return priceByLen(sp.rate, o.dona * (p!.l || 0));
+  return priceByVol(sp.rate, o.vol);
+}
 export function payroll(db: DB, emp: Employee, from: number, to: number): PayCalc {
   let base = 0, units = 0, unitLabel = '', days = 0;
+  let lines: PayLine[] | undefined, missingIds: string[] | undefined;
   if (emp.pay === 'kunbay') {
     for (const a of live(db.attendance)) if (a.empId === emp.id) { const t = new Date(a.day + 'T12:00').getTime(); if (t >= from && t <= to) days += a.part; }
     base = Math.round(emp.rate * days); units = days; unitLabel = 'kun';
   } else if (emp.pay === 'ishbay') {
     const basis = emp.basis || 'm3_log';
-    if (basis === 'm3_log') {
+    if (basis === 'product') {
+      // Har mahsulot o‘z narxida: arrachi haqi (dona / metr / m³) × chiqqan miqdor, partiyadagi ishchilar soniga teng bo‘linadi
+      const prods = byId(db.products);
+      const by = new Map<string, PayLine>();
+      const missing = new Set<string>();
+      for (const o of live(db.outputs)) {
+        if (o.at < from || o.at > to || !o.workers.includes(emp.id)) continue;
+        const k = o.workers.length || 1;
+        const p = prods.get(o.productId);
+        if (!p?.sawPay || !(p.sawPay.rate > 0)) missing.add(o.productId);
+        const x = by.get(o.productId) || { productId: o.productId, dona: 0, len: 0, vol: 0, sum: 0 };
+        x.dona += o.dona / k; x.len += Math.round((o.dona * (p?.l || 0)) / k); x.vol += Math.round(o.vol / k);
+        x.sum += mulDivRound(outputPay(o, p), 1, k);
+        by.set(o.productId, x);
+      }
+      lines = [...by.values()].sort((a, b) => b.sum - a.sum);
+      missingIds = [...missing];
+      base = lines.reduce((a, l) => a + l.sum, 0);
+      units = lines.reduce((a, l) => a + l.dona, 0);
+      unitLabel = 'dona';
+    } else if (basis === 'm3_log') {
       for (const b of live(db.batches)) if (b.status === 'done' && b.doneAt && b.doneAt >= from && b.doneAt <= to && b.workers.includes(emp.id)) units += Math.round(b.vol / b.workers.length);
       base = priceByVol(emp.rate, units); unitLabel = `m³ ${raw()}`;
     } else {
@@ -355,7 +432,7 @@ export function payroll(db: DB, emp: Employee, from: number, to: number): PayCal
     if (p.kind === 'bonus') bonus += p.amt; else if (p.kind === 'jarima') fine += p.amt; else paid += p.amt;
   }
   const earned = base + bonus - fine;
-  return { earned, base, units, unitLabel, bonus, fine, paid, balance: earned - paid, days };
+  return { earned, base, units, unitLabel, bonus, fine, paid, balance: earned - paid, days, ...(lines ? { lines, missing: missingIds } : {}) };
 }
 
 /* ---------- Pul oqimi (kassa) ---------- */

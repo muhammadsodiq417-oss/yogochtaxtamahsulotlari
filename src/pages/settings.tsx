@@ -13,6 +13,7 @@ import { fmtAmt, fmtRate, fmtVol, fmtScaled, fmtLen } from '../lib/num';
 import { fmtDateTime, fmtRel } from '../lib/dates';
 import { ROLE_LABEL } from '../data/types';
 import { DEFAULT_RAW, cleanRawName } from '../lib/words';
+import { DEFAULT_REPORT_TIME, askNotify } from '../ui/daily';
 import { getFbConfig, parseFbConfig, setRuntimeConfig, BUILD_FB_CONFIG } from '../data/config';
 import { raw, Raw } from '../lib/words';
 
@@ -79,6 +80,29 @@ function RawNameEditor() {
       <span class="small muted">Yuk qabul, arra sexi, ombor va hisobotlarda shu so‘z ishlatiladi. Hozir: <b>{cur}</b></span>
       <div class="row" style="gap:6px">{[DEFAULT_RAW, 'g‘o‘la', 'brus', 'lafet', 'taxta'].map((x) => <button key={x} type="button" class={'chip ' + (cur === x ? 'saw' : 'neutral')} style="height:34px;padding:0 12px;cursor:pointer;border:0" onClick={() => save(x)}>{x}</button>)}</div>
       <div class="row"><input class="inp grow" value={v} maxLength={24} placeholder={DEFAULT_RAW} onInput={(e) => setV((e.target as HTMLInputElement).value)} /><button class="btn" disabled={cleanRawName(v) === cur} onClick={() => save(v)}>Qo‘llash</button></div>
+    </section>
+  );
+}
+
+function ReportTime() {
+  const cur = settings.value.reportTime || DEFAULT_REPORT_TIME;
+  const [v, setV] = useState(cur);
+  const [perm, setPerm] = useState(typeof Notification !== 'undefined' ? Notification.permission : 'denied');
+  const save = async () => {
+    if (!/^\d{2}:\d{2}$/.test(v)) { toast('Vaqtni kiriting, masalan 20:00', true); return; }
+    await update('settings', 'main', { reportTime: v });
+    await logEvent('sozlama', `Kunlik hisobot vaqti: ${v}`);
+    toast('Saqlandi');
+  };
+  return (
+    <section class="panel stack" style="gap:10px">
+      <h2 style="font-size:17px">Kunlik hisobot</h2>
+      <span class="small muted">Belgilangan vaqtda ilova ochiq bo‘lsa, “Kunlik hisobot tayyor” eslatmasi chiqadi va Bosh panelda hisobot ajratib ko‘rsatiladi. “Eshitish” tugmasi hisobotni ovoz chiqarib o‘qiydi. Hisobotni istalgan payt ko‘rish mumkin: Bosh panel yoki Hisobotlar → Kunlik.</span>
+      <div class="row" style="gap:8px;align-items:end">
+        <Field label="Eslatma vaqti"><input class="inp" type="time" style="max-width:150px" value={v} onInput={(e) => setV((e.target as HTMLInputElement).value)} /></Field>
+        <button class="btn" disabled={v === cur} onClick={save}>Vaqtni saqlash</button>
+      </div>
+      {perm !== 'granted' ? <button class="btn ghost" style="align-self:flex-start" onClick={async () => { await askNotify(); setPerm(Notification.permission); }}><Icon name="bell" size={18} />Telefon bildirishnomasini yoqish</button> : <span class="small">Bildirishnoma yoqilgan: ilova orqa fonda ochiq tursa ham xabar chiqadi.</span>}
     </section>
   );
 }
@@ -238,6 +262,7 @@ export function SettingsPage() {
       {tab === 'general' && (
         <>
           {boss && <Brand />}
+          {boss && <ReportTime />}
           <section class="panel stack">
             <h2 style="font-size:17px">Ko‘rinish</h2>
             <Seg value={theme.value} onChange={setTheme} options={[['auto', 'Telefon bo‘yicha'], ['light', 'Kunduzgi'], ['dark', 'Tungi']]} />

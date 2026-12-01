@@ -6,7 +6,7 @@ import { db, put, voidDoc } from '../data/store';
 import { role, logEvent } from '../data/auth';
 import { can, isBoss } from '../data/perm';
 import { maps, settings, rate, dual } from '../ui/hooks';
-import { loadStats, live, batchStats, rawLabel, sizePiece, sizeText, rowText } from '../domain/calc';
+import { loadStats, live, batchStats, rawLabel, sizePiece, sizeText, rowText, loadOutcome, perPiece } from '../domain/calc';
 import { raw, Raw } from '../lib/words';
 import { GOST_DIAMETERS, GOST_LENGTHS, gostVolume } from '../lib/gost';
 import { fmtVol, fmtAmt, fmtLen, fmtInt, priceByVol, fmtRate, type Cur } from '../lib/num';
@@ -267,6 +267,7 @@ function LoadView({ id }: { id: string }) {
               <tbody>{l.rows.map((r) => <tr key={r.d}><td>{r.d} sm</td><td class="r">{r.n}</td><td class="r">{s?.restRows.find((x) => x.d === r.d)?.n || 0}</td><td class="r">{fmtVol(r.vol, 3)}</td></tr>)}</tbody></table></div>
           </section>
         )}
+        <LoadResult id={id} />
         <section class="stack" style="gap:8px">
           <h2 style="font-size:17px">Arraga berilgan</h2>
           {batches.length ? batches.map((b) => { const st = bs.get(b.id)!; return (
@@ -279,6 +280,42 @@ function LoadView({ id }: { id: string }) {
       </div>
       {boss && !l.void && <div class="row"><button class="btn danger" onClick={doVoid}><Icon name="trash" size={18} />Yukni bekor qilish</button></div>}
     </Shell>
+  );
+}
+
+/** Yuk natijasi: kelgan → arraga berilgan → chiqqan mahsulot. Oddiy formula bilan. */
+function LoadResult({ id }: { id: string }) {
+  const o = loadOutcome(db.value, id);
+  if (!o) return null;
+  const st = o.stat;
+  const pm = maps.value.products;
+  const given = st.outCount, givenVol = st.outVol;
+  const pp = perPiece(o.doneOuts, o.doneCount);
+  return (
+    <section class="stack" style="gap:8px">
+      <h2 style="font-size:17px">Natija: kirdi → arraga → chiqdi</h2>
+      <div class="panel tint stack" style="gap:2px">
+        <Kv k="Kelgan" v={`${fmtInt(st.inCount)} dona, ${fmtVol(st.inVol)}`} />
+        <Kv k="Arraga berilgan" v={`${fmtInt(given)} dona, ${fmtVol(givenVol)}`} />
+        {st.openVol > 0 && <Kv k="Shundan hozir arrada" v={fmtVol(st.openVol)} />}
+        <Kv k="Omborda qoldi" v={`${fmtInt(st.restCount)} dona, ${fmtVol(st.restVol)}`} />
+      </div>
+      {o.outs.length ? (
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Chiqqan mahsulot</th><th class="r">Dona</th><th class="r">Metr</th><th class="r">m³</th></tr></thead>
+          <tbody>{o.outs.map((x) => <tr key={x.productId}><td>{pm.get(x.productId)?.name || '—'}</td><td class="r">{fmtInt(x.dona)}</td><td class="r">{fmtLen(x.len, false)}</td><td class="r">{fmtVol(x.vol, 3, false)}</td></tr>)}</tbody>
+          <tfoot><tr><td>Jami</td><td class="r">{fmtInt(o.outDona)}</td><td class="r">{fmtLen(o.outs.reduce((a, x) => a + x.len, 0), false)}</td><td class="r">{fmtVol(o.outVol, 3, false)}</td></tr></tfoot></table></div>
+      ) : <Empty title="Hali mahsulot chiqmagan" />}
+      {o.doneVol > 0 && (
+        <div class="panel stack" style="gap:2px">
+          <Kv k="Yakunlangan partiyalar" v={`${fmtInt(o.doneCount)} dona, ${fmtVol(o.doneVol)}`} />
+          <Kv k="Ulardan chiqqan mahsulot" v={fmtVol(o.doneOutVol)} />
+          <Kv k="Chiqim" v={`${Math.round(o.yieldPct * 1000) / 10}%`} />
+          <Kv k="Otxod va qipiq" v={fmtVol(o.waste)} />
+          {pp.length > 0 && <Kv k={`1 dona ${raw()}dan o‘rtacha`} v={pp.map((x) => `${String(x.dona).replace('.', ',')} dona ${pm.get(x.productId)?.name || ''}`).join(', ')} />}
+        </div>
+      )}
+      <p class="small muted" style="margin:0">Formula: kelgan = arraga berilgan + omborda qolgan. Yakunlangan partiya: berilgan {raw()} = chiqqan mahsulot + otxod. Chiqim = mahsulot ÷ {raw()}.</p>
+    </section>
   );
 }
 

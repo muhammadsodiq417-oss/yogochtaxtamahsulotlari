@@ -46,6 +46,8 @@ const P: Record<string, string> = {
   menu: 'M4 6h16M4 12h16M4 18h16',
   filter: 'M3 5h18l-7 8v6l-4 2v-8z',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  speaker: 'M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12',
+  bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0',
   image: 'M3 5h18v14H3zM8 10a1.5 1.5 0 1 0 0-.01M21 15l-5-5-11 9',
   star: 'M12 3l2.7 5.6 6.3.9-4.5 4.4 1 6.1L12 17l-5.5 3 1-6.1L3 9.5l6.3-.9z',
   tree: 'M12 2l6 8h-3l4 6H5l4-6H6zM12 16v6'

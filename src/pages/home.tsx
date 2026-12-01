@@ -8,9 +8,10 @@ import { role, session } from '../data/auth';
 import { can, isBoss } from '../data/perm';
 import { rate, maps, fmtBal } from '../ui/hooks';
 import { openDialog } from '../ui/dialog';
-import { loadStats, hourly, live, productStock, clientBalances, supplierBalances, balToUZS, overdue, batchStats, orderStats, visibleOrders, rawLabel } from '../domain/calc';
+import { loadStats, hourly, live, productStock, clientBalances, supplierBalances, balToUZS, overdue, batchStats, orderStats, visibleOrders, rawLabel, payroll } from '../domain/calc';
 import { fmtVol, fmtUZS, fmtInt, fmtLen, fmtScaled, mulDivRound, convert, sum, pct } from '../lib/num';
-import { startOfDay, DAY, fmtLong, fmtTime, fmtRel, dayKey } from '../lib/dates';
+import { startOfDay, startOfMonth, DAY, fmtLong, fmtTime, fmtRel, dayKey } from '../lib/dates';
+import { DailyCard } from '../ui/daily';
 import { go } from '../ui/router';
 import { journal } from './journal';
 import { auditStatus, STATUS } from '../ui/auditBanner';
@@ -83,6 +84,7 @@ export function Home() {
 
   return (
     <Shell title="Bosh panel" sub={fmtLong(day) + (isToday ? ', ' + fmtTime(Date.now()) : '')} flush>
+      {r === 'arrachi' && <><OrdersStrip /><MyWork day={day} dEnd={dEnd} /></>}
       <section class="hero">
         <div class="row between" style="gap:8px">
           <div class="row" style="gap:4px">
@@ -111,7 +113,9 @@ export function Home() {
         </div>
       </section>
 
-      <OrdersStrip />
+      {r !== 'arrachi' && <OrdersStrip />}
+
+      {boss && <DailyCard day={day} compact />}
 
       {(can(r, 'batches') || can(r, 'outputs')) && (
         <div class="row no-print" style="gap:8px">
@@ -179,6 +183,33 @@ export function Home() {
 }
 
 /** Admin nazorat paneli: audit holati, kassa, bank, foyda, ombor qiymati, zaxira */
+/** Arrachi: bugun (tanlangan kun) qaysi mahsulotdan qancha chiqardi va qancha ish haqi oldi */
+function MyWork({ day, dEnd }: { day: number; dEnd: number }) {
+  const me = session.value;
+  const e = me?.empId ? maps.value.employees.get(me.empId) : undefined;
+  if (!e) return <div class="alert warn">Hodim kartangiz bog‘lanmagan, shuning uchun ish haqingiz ko‘rinmaydi. Admin: Sozlamalar → Foydalanuvchilar → sizni tahrirlab “Hodim kartasi”ni tanlasin.</div>;
+  const isToday = day === startOfDay(Date.now());
+  const t = payroll(db.value, e, day, dEnd);
+  const mo = payroll(db.value, e, startOfMonth(day), dEnd);
+  const pm = maps.value.products;
+  return (
+    <section class="panel stack" style="gap:10px">
+      <div class="sec-h"><h2>Mening ishim: {isToday ? 'bugun' : fmtLong(day)}</h2></div>
+      <div class="figs">
+        <div class="fig"><span class="l">{isToday ? 'Bugungi' : 'Shu kungi'} ish haqi</span><span class="b">{fmtUZS(t.base)}</span><span class="n">{fmtInt(Math.round(t.units))} dona mahsulot</span></div>
+        <div class="fig"><span class="l">Shu oy hisoblandi</span><span class="b">{fmtUZS(mo.earned)}</span>{(mo.bonus || mo.fine) ? <span class="n">bonus {fmtUZS(mo.bonus)}, jarima {fmtUZS(mo.fine)}</span> : null}</div>
+      </div>
+      {t.lines && t.lines.length > 0 ? (
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Mahsulot</th><th class="r">Dona</th><th class="r">Haq</th></tr></thead>
+          <tbody>{t.lines.map((l) => <tr key={l.productId}><td>{pm.get(l.productId)?.name || '—'}</td><td class="r">{fmtInt(Math.round(l.dona * 10) / 10)}</td><td class="r"><b>{fmtUZS(l.sum)}</b></td></tr>)}</tbody>
+          <tfoot><tr><td>Jami</td><td class="r">{fmtInt(Math.round(t.units))}</td><td class="r">{fmtUZS(t.base)}</td></tr></tfoot></table></div>
+      ) : e.basis === 'product' ? <Empty title="Hali mahsulot kiritilmagan" text="Arradan chiqqan mahsulotni kiritsangiz, ish haqi shu yerda o‘zi chiqadi." /> : null}
+      {t.missing && t.missing.length > 0 && <div class="alert warn">Bu mahsulotlarga arrachi haqi belgilanmagan: {t.missing.map((id) => pm.get(id)?.name).join(', ')}. Adminga ayting.</div>}
+      {e.basis === 'product' && <p class="small muted" style="margin:0">Hisob: har mahsulotning arrachi haqi × chiqargan soningiz (metr yoki m³ bo‘lsa — shu bo‘yicha). Partiyada bir necha kishi bo‘lsa, teng bo‘linadi.</p>}
+    </section>
+  );
+}
+
 /** Ochiq buyruqlar: arrachi telefonni ochishi bilan nima qilishini ko‘radi */
 function OrdersStrip() {
   const r = role.value;
