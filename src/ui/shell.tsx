@@ -18,6 +18,7 @@ import { isBoss } from '../data/perm';
 interface NavItem { page: Page; label: string; icon: string; path: string }
 const GROUPS: { title: string; items: NavItem[] }[] = [
   { title: 'Ishlab chiqarish', items: [
+    { page: 'panel', label: 'Admin panel', icon: 'report', path: 'panel' },
     { page: 'home', label: 'Bosh panel', icon: 'home', path: 'home' },
     { page: 'loads', label: 'Yuk qabul', icon: 'truck', path: 'loads' },
     { page: 'saw', label: 'Arra sexi', icon: 'saw', path: 'saw' },

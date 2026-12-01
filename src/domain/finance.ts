@@ -1,6 +1,7 @@
 /* Moliya: tannarx (o‘rtacha tortilgan), foyda, kassa va bank qoldig‘i, ombor qiymati.
    FORMULALAR (hammasi so‘mda, butun son, yarimdan yuqorisi yaxlitlanadi):
    - Partiya tannarxi = yuk narxi(1 m³) × partiya hajmi, yuk kursi bo‘yicha so‘mga
+   - Tovar (qurilish mollari) tannarxi = kirim narxi × miqdor, kirim kursi bo‘yicha so‘mga
    - Chiqim tannarxi = partiya tannarxi × chiqim hajmi / partiyadan chiqqan jami hajm (qoldiq oxirgisiga)
    - O‘rtacha tannarx: har mahsulot bo‘yicha vaqt tartibida (kirim qo‘shiladi, chiqim o‘rtacha bilan ayiriladi)
    - Tushum = sotuvlar (chegirmadan keyin) − qaytarishlar
@@ -44,7 +45,8 @@ export function outputCosts(db: DB): Map<string, number> {
   return res;
 }
 
-export interface Cogs { saleCogs: Map<string, number>; returnCogs: Map<string, number>; prodValue: Map<string, number>; prodQty: Map<string, number> }
+/** saleItemCost: "sotuvId|mahsulotId" → [tannarx so‘m, asosiy miqdor] (savdo tahlili uchun) */
+export interface Cogs { saleCogs: Map<string, number>; returnCogs: Map<string, number>; prodValue: Map<string, number>; prodQty: Map<string, number>; saleItemCost: Map<string, [number, number]> }
 /** O‘rtacha tortilgan tannarx bilan sotilgan mahsulot tannarxi */
 export function cogs(db: DB, until = Infinity): Cogs {
   const oc = outputCosts(db);
@@ -64,6 +66,8 @@ export function cogs(db: DB, until = Infinity): Cogs {
   const avgCost = (p: string, d: number) => { const la = lastAvg.get(p); return la && la[1] > 0 ? mulDivRound(la[0], d, la[1]) : 0; };
   const evs: Ev[] = [];
   for (const o of live(db.outputs)) if (o.at <= until) evs.push({ t: o.at, k: 0, fn: () => add(o.productId, o.dona, oc.get(o.id) || 0) });
+  const fr = currentRate(db);
+  for (const rc of live(db.receipts)) if (rc.at <= until) evs.push({ t: rc.at, k: 0, fn: () => { for (const it of rc.items) add(it.productId, it.dona, toUZS(it.sum, rc.cur, rc.rate100, fr)); } });
   for (const a of live(db.adjusts)) if (a.productId && a.at <= until && a.dona) evs.push({ t: a.at, k: 1, fn: () => { if (a.dona! > 0) add(a.productId!, a.dona!, avgCost(a.productId!, a.dona!)); else take(a.productId!, -a.dona!); } });
   for (const s of live(db.sales)) if (s.at <= until) evs.push({ t: s.at, k: 2, fn: () => {
     let tot = 0;
@@ -81,7 +85,7 @@ export function cogs(db: DB, until = Infinity): Cogs {
   } });
   evs.sort((a, b) => a.t - b.t || a.k - b.k);
   for (const e of evs) e.fn();
-  return { saleCogs, returnCogs, prodValue: val, prodQty: qty };
+  return { saleCogs, returnCogs, prodValue: val, prodQty: qty, saleItemCost: saleUnit };
 }
 
 /* ---------- Kassa (naqd) va bank qoldig‘i ---------- */
@@ -96,6 +100,7 @@ export function tills(db: DB, until = Infinity): Tills {
   for (const p of live(db.clientPays)) if (p.at <= until) mv(p.method, p.cur, p.amt);
   for (const r of live(db.returns)) if (r.at <= until && r.refund) mv(r.refundMethod || 'naqd', r.cur, -r.refund);
   for (const l of live(db.loads)) if (l.at <= until && l.paid) mv(l.payMethod || 'naqd', l.cur, -l.paid);
+  for (const r of live(db.receipts)) if (r.at <= until && r.paid) mv(r.payMethod || 'naqd', r.cur, -r.paid);
   for (const p of live(db.supplierPays)) if (p.at <= until) mv(p.method, p.cur, -p.amt);
   for (const e of live(db.expenses)) if (e.at <= until) mv(e.method, e.cur, -e.amt);
   for (const p of live(db.salaryPays)) if (p.at <= until && (p.kind === 'avans' || p.kind === 'oylik')) mv(p.method, 'UZS', -p.amt);

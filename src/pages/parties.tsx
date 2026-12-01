@@ -5,7 +5,7 @@ import { Icon } from '../ui/icons';
 import { db, update } from '../data/store';
 import { role, logEvent } from '../data/auth';
 import { can, isBoss } from '../data/perm';
-import { rate, fmtBal } from '../ui/hooks';
+import { rate, fmtBal, maps } from '../ui/hooks';
 import { openDialog } from '../ui/dialog';
 import { clientBalances, supplierBalances, live, balToUZS, overdue } from '../domain/calc';
 import { fmtAmt, fmtUZS, fmtVol, sum, type Cur } from '../lib/num';
@@ -13,6 +13,7 @@ import { fmtDateTime, fmtDate, rangeOf } from '../lib/dates';
 import { PAY_LABEL } from '../data/types';
 import { go, back, route } from '../ui/router';
 import { raw, Raw } from '../lib/words';
+import { fmtQ } from '../lib/units';
 
 export function PartyList({ kind }: { kind: 'client' | 'supplier' }) {
   const id = route.value.parts[1];
@@ -64,6 +65,7 @@ function PartyView({ kind, id }: { kind: 'client' | 'supplier'; id: string }) {
     for (const p of live(d.clientPays)) if (p.clientId === id) rows.push({ t: p.at, id: p.id, cur: p.applyCur, plus: 0, minus: p.applyAmt, text: `To‘lov: ${fmtAmt(p.cur, p.amt)} (${PAY_LABEL[p.method]})${p.note ? ', ' + p.note : ''}` });
   } else {
     for (const l of live(d.loads)) if (l.supplierId === id) rows.push({ t: l.at, id: l.id, cur: l.cur, plus: l.total, minus: l.paid, text: `Yuk: ${l.count} dona ${raw()}, ${fmtVol(l.vol)}${l.paid ? `, to‘landi ${fmtAmt(l.cur, l.paid)}` : ''}` });
+    for (const r of live(d.receipts)) if (r.supplierId === id) rows.push({ t: r.at, id: r.id, cur: r.cur, plus: r.total, minus: r.paid, text: `Tovar kirimi: ${r.items.map((it) => `${maps.value.products.get(it.productId)?.name || ''} ${fmtQ(maps.value.products.get(it.productId), it.dona)}`).join(', ')}${r.paid ? `, to‘landi ${fmtAmt(r.cur, r.paid)}` : ''}` });
     for (const p of live(d.supplierPays)) if (p.supplierId === id) rows.push({ t: p.at, id: p.id, cur: p.applyCur, plus: 0, minus: p.applyAmt, text: `To‘lov: ${fmtAmt(p.cur, p.amt)} (${PAY_LABEL[p.method]})${p.note ? ', ' + p.note : ''}` });
   }
   const mine = rows.filter((r0) => r0.cur === cur).sort((a, b2) => a.t - b2.t);

@@ -30,6 +30,7 @@ import { ReportsPage } from './pages/reports';
 import { JournalPage } from './pages/journal';
 import { SettingsPage } from './pages/settings';
 import { AuditPage } from './pages/audit';
+import { PanelPage } from './pages/panel';
 import { startAutoAudit } from './data/auditRunner';
 import { autoBackup, loadBackupInfo } from './data/backup';
 import { startReportReminder } from './ui/daily';
@@ -56,6 +57,7 @@ function Router() {
     case 'journal': return <JournalPage />;
     case 'settings': return <SettingsPage />;
     case 'audit': return <AuditPage />;
+    case 'panel': return <PanelPage />;
     default: return <Home />;
   }
 }

@@ -11,9 +11,10 @@ import { fmtVol, fmtAmt, fmtLen, fmtInt, convert, fmtRate, sum, type Cur } from 
 import { fmtDateTime, fmtRel, toLocalInput, fromLocalInput, toDateInput, fromDateInput, rangeOf, DAY } from '../lib/dates';
 import { PAY_LABEL, type PayMethod, type SellUnit, type Sale } from '../data/types';
 import { go, back, route } from '../ui/router';
+import { isGoods, unitOf, decOf, fmtQ, fmtKg, weightOf } from '../lib/units';
 
-const UNIT_LABEL: Record<SellUnit, string> = { m3: 'm³', dona: 'dona', metr: 'metr' };
-const SCALE: Record<SellUnit, number> = { dona: 0, m3: 9, metr: 3 };
+const UNIT_LABEL: Record<SellUnit, string> = { m3: 'm³', dona: 'dona', metr: 'metr', q: '' };
+const SCALE: Record<SellUnit, number> = { dona: 0, m3: 9, metr: 3, q: 3 };
 
 export function SalesPage() {
   const sub = route.value.parts[1];
@@ -41,7 +42,7 @@ function SaleList() {
       <div class="list">{shown.map((s) => (
         <button key={s.id} class={'li' + (s.void ? ' void' : '')} onClick={() => go('sales/' + s.id)}>
           <span class="t">{s.clientId ? maps.value.clients.get(s.clientId)?.name : s.clientName || 'Oddiy xaridor'}</span><span class="v">{fmtAmt(s.cur, s.total)}</span>
-          <span class="s">{fmtRel(s.at)}, {s.items.map((i) => `${maps.value.products.get(i.productId)?.name || ''} ${i.dona} dona`).join('; ')}</span>
+          <span class="s">{fmtRel(s.at)}, {s.items.map((i) => { const p = maps.value.products.get(i.productId); return `${p?.name || ''} ${fmtQ(p, i.dona)}`; }).join('; ')}</span>
           <span class="vs">{s.void ? 'bekor' : s.debt ? <span class="debt">nasiya {fmtAmt(s.cur, s.debt)}</span> : 'to‘langan'}</span>
         </button>
       ))}</div>
@@ -64,6 +65,11 @@ function SaleNew() {
   const defPrice = (pid: string, c: Cur) => { const p = maps.value.products.get(pid); return p ? convert(p.price, p.cur, c, rr) : null; };
   const newLine = (pid = prods[0]?.id || ''): Line => ({ key: uid(), productId: pid, unit: 'dona', qty: null, price: defPrice(pid, cur) });
   const [lines, setLines] = useState<Line[]>([newLine()]);
+  // Kategoriya bo‘yicha tanlash (ro‘yxat uzun bo‘lsa qulay)
+  const [catF, setCatF] = useState('');
+  const usedCats = [...new Set(prods.map((p) => p.cat || 'Boshqa'))];
+  const sorted = prods.slice().sort((a, b) => (a.cat || 'Boshqa').localeCompare(b.cat || 'Boshqa') || a.name.localeCompare(b.name));
+  const shownProds = (keep: string) => sorted.filter((p) => !catF || (p.cat || 'Boshqa') === catF || p.id === keep);
   const [discount, setDiscount] = useState<number | null>(0);
   const [pays, setPays] = useState<Record<PayMethod, number | null>>({ naqd: null, karta: null, click: null, payme: null, otkazma: null });
   const [due, setDue] = useState(Date.now() + 14 * DAY);
@@ -74,7 +80,8 @@ function SaleNew() {
   const calc = lines.map((l) => {
     const p = maps.value.products.get(l.productId);
     if (!p || !l.qty || l.qty <= 0) return { l, p, q: null as any, sum: 0 };
-    const q = qtyFrom(p, l.unit, l.qty);
+    // tovar: miqdor o‘z birligida (1/1000 aniqlikda); yog‘och: dona, m³ yoki metrdan donaga
+    const q = isGoods(p) ? { dona: Math.round(l.qty), vol: 0, len: 0 } : qtyFrom(p, l.unit, l.qty);
     return { l, p, q, sum: l.price !== null && l.price >= 0 ? lineSum(p.unit, l.price, q) : 0 };
   });
   const itemsSum = sum(calc.map((c) => c.sum));
@@ -85,11 +92,13 @@ function SaleNew() {
   const need = new Map<string, number>();
   for (const c of calc) if (c.q) need.set(c.l.productId, (need.get(c.l.productId) || 0) + c.q.dona);
   const short = [...need.entries()].filter(([pid, n]) => n > (stock.get(pid)?.dona || 0));
+  const grams = sum(calc.filter((c) => c.q).map((c) => weightOf(c.p, c.q.dona)));
+  const lowAfter = [...need.entries()].map(([pid, n]) => ({ p: maps.value.products.get(pid)!, left: (stock.get(pid)?.dona || 0) - n })).filter((x) => x.p?.min && x.left >= 0 && x.left <= x.p.min);
   const bal = clientId ? clientBalances(db.value).get(clientId) : undefined;
   const cl = clientId ? maps.value.clients.get(clientId) : undefined;
   const afterDebt = (bal ? balToUZS(bal, rr) : 0) + convert(Math.max(0, debt), cur, 'UZS', rr);
   const overLimit = !!(cl?.limit && debt > 0 && afterDebt > cl.limit);
-  const err = !calc.some((c) => c.q) ? 'Mahsulot va miqdorni kiriting' : calc.some((c) => c.l.qty && c.q && c.q.dona <= 0) ? 'Miqdor 1 donadan kam' : calc.some((c) => c.q && (c.l.price === null || c.l.price < 0)) ? 'Narxni kiriting' : short.length ? `Omborda yetarli emas: ${short.map(([pid, n]) => `${maps.value.products.get(pid)?.name} (kerak ${n}, bor ${stock.get(pid)?.dona || 0} dona)`).join('; ')}` : disc < 0 || disc > itemsSum ? 'Chegirma noto‘g‘ri' : paid > total ? 'To‘lov summadan ko‘p' : debt > 0 && !clientId ? 'Nasiya uchun mijozni tanlang' : !rr ? 'Avval dollar kursini kiriting' : '';
+  const err = !calc.some((c) => c.q) ? 'Mahsulot va miqdorni kiriting' : calc.some((c) => c.l.qty && c.q && c.q.dona <= 0) ? 'Miqdor juda kam' : calc.some((c) => c.q && (c.l.price === null || c.l.price < 0)) ? 'Narxni kiriting' : short.length ? `Omborda yetarli emas: ${short.map(([pid, n]) => { const pp = maps.value.products.get(pid); return `${pp?.name} (kerak ${fmtQ(pp, n)}, bor ${fmtQ(pp, stock.get(pid)?.dona || 0)})`; }).join('; ')}` : disc < 0 || disc > itemsSum ? 'Chegirma noto‘g‘ri' : paid > total ? 'To‘lov summadan ko‘p' : debt > 0 && !clientId ? 'Nasiya uchun mijozni tanlang' : !rr ? 'Avval dollar kursini kiriting' : '';
   const setLine = (k: string, patch: Partial<Line>) => setLines(lines.map((l) => l.key === k ? { ...l, ...patch } : l));
   const save = async () => {
     if (err || busy) { if (err) toast(err, true); return; }
@@ -120,20 +129,28 @@ function SaleNew() {
           </Field>
           {clientId ? <div class="row between small"><span class={bal && (bal.UZS > 0 || bal.USD > 0) ? 'debt' : 'muted'}>Hozirgi qarzi: {fmtBal(bal || { UZS: 0, USD: 0 })}</span><button class="btn sm ghost" onClick={() => setClientId('')}>Mijozsiz</button></div> : <Field label="Xaridor ismi (ixtiyoriy)"><input class="inp" value={walkName} onInput={(e) => setWalkName((e.target as HTMLInputElement).value)} /></Field>}
           <Field label="Valyuta"><Seg value={cur} onChange={(c) => { setCur(c); setLines(lines.map((l) => ({ ...l, price: defPrice(l.productId, c) }))); setPays({ naqd: null, karta: null, click: null, payme: null, otkazma: null }); setDiscount(0); }} options={[['UZS', 'so‘m'], ['USD', '$']]} /></Field>
+          {usedCats.length > 1 && <Field label="Kategoriya"><Seg small value={catF} onChange={setCatF} options={[['', 'Hammasi'], ...usedCats.map((c) => [c, c] as [string, string])]} /></Field>}
           {calc.map((c, i) => {
             const st = stock.get(c.l.productId);
             const pv = c.p ? productPiece(c.p) : 0;
             return (
               <div key={c.l.key} class="panel stack" style="gap:10px">
                 <div class="row between"><b>{i + 1}-mahsulot</b>{lines.length > 1 && <button class="icon-btn" style="width:36px;height:36px" aria-label="Qatorni o‘chirish" onClick={() => setLines(lines.filter((l) => l.key !== c.l.key))}><Icon name="trash" size={18} /></button>}</div>
-                <Select value={c.l.productId} onChange={(v) => setLine(c.l.key, { productId: v, price: defPrice(v, cur) })} options={prods.map((p) => [p.id, `${p.name} (qoldiq ${fmtInt(stock.get(p.id)?.dona || 0)} dona)`])} />
+                <Select value={c.l.productId} onChange={(v) => setLine(c.l.key, { productId: v, price: defPrice(v, cur), qty: null, unit: 'dona' })} options={shownProds(c.l.productId).map((p) => [p.id, `${p.name} (qoldiq ${fmtQ(p, stock.get(p.id)?.dona || 0)})`])} />
+                {isGoods(c.p) ? (
+                  <Field label="Miqdor"><NumInput value={c.l.qty} onValue={(v) => setLine(c.l.key, { qty: v })} scale={3} maxDec={decOf(c.p)} unit={unitOf(c.p)} /></Field>
+                ) : (
+                  <div class="grid2">
+                    <Field label="Birlik"><Seg small value={c.l.unit} onChange={(u) => setLine(c.l.key, { unit: u, qty: null })} options={[['dona', 'dona'], ['m3', 'm³'], ['metr', 'metr']]} /></Field>
+                    <Field label="Miqdor"><NumInput value={c.l.qty} onValue={(v) => setLine(c.l.key, { qty: v })} scale={SCALE[c.l.unit]} maxDec={c.l.unit === 'm3' ? 3 : 2} unit={UNIT_LABEL[c.l.unit]} /></Field>
+                  </div>
+                )}
+                {c.q && (isGoods(c.p)
+                  ? <div class="small muted">Omborda {fmtQ(c.p, st?.dona || 0)}{weightOf(c.p, c.q.dona) ? `, og‘irligi ${fmtKg(weightOf(c.p, c.q.dona))}` : ''}.</div>
+                  : <div class="small muted">= {fmtInt(c.q.dona)} dona, {fmtVol(c.q.vol, 3)}, {fmtLen(c.q.len)}{c.l.unit !== 'dona' ? ' (butun donaga yaxlitlandi)' : ''}. Omborda {fmtInt(st?.dona || 0)} dona.</div>)}
+                {!c.q && c.p && <div class="small muted">Omborda {fmtQ(c.p, st?.dona || 0)}</div>}
                 <div class="grid2">
-                  <Field label="Birlik"><Seg small value={c.l.unit} onChange={(u) => setLine(c.l.key, { unit: u, qty: null })} options={[['dona', 'dona'], ['m3', 'm³'], ['metr', 'metr']]} /></Field>
-                  <Field label="Miqdor"><NumInput value={c.l.qty} onValue={(v) => setLine(c.l.key, { qty: v })} scale={SCALE[c.l.unit]} maxDec={c.l.unit === 'm3' ? 3 : 2} unit={UNIT_LABEL[c.l.unit]} /></Field>
-                </div>
-                {c.q && <div class="small muted">= {fmtInt(c.q.dona)} dona, {fmtVol(c.q.vol, 3)}, {fmtLen(c.q.len)}{c.l.unit !== 'dona' ? ' (butun donaga yaxlitlandi)' : ''}. Omborda {fmtInt(st?.dona || 0)} dona.</div>}
-                <div class="grid2">
-                  <Field label={`Narx, 1 ${UNIT_LABEL[c.p?.unit || 'm3']}`}><MoneyInput value={c.l.price} onValue={(v) => setLine(c.l.key, { price: v })} cur={cur} /></Field>
+                  <Field label={`Narx, 1 ${isGoods(c.p) ? unitOf(c.p) : UNIT_LABEL[c.p?.unit || 'm3']}`}><MoneyInput value={c.l.price} onValue={(v) => setLine(c.l.key, { price: v })} cur={cur} /></Field>
                   <Field label="Summa"><div class="inp" style="display:flex;align-items:center;justify-content:flex-end;background:var(--surface-2);font-weight:700">{fmtAmt(cur, c.sum)}</div></Field>
                 </div>
                 {c.p && pv > 0 && <div class="small muted">1 dona = {fmtVol(pv, 4)}</div>}
@@ -153,6 +170,12 @@ function SaleNew() {
           {debt > 0 && clientId && <Field label="Nasiya muddati"><input class="inp" type="date" value={toDateInput(due)} onInput={(e) => setDue(fromDateInput((e.target as HTMLInputElement).value) || due)} /></Field>}
           <Field label="Vaqti"><input class="inp" type="datetime-local" value={toLocalInput(at)} onInput={(e) => setAt(fromLocalInput((e.target as HTMLInputElement).value))} /></Field>
           <Field label="Izoh"><input class="inp" value={note} onInput={(e) => setNote((e.target as HTMLInputElement).value)} /></Field>
+          {(grams > 0 || lowAfter.length > 0) && (
+            <div class="panel tint stack" style="gap:4px">
+              {grams > 0 && <Kv k="Jami og‘irligi" v={fmtKg(grams)} />}
+              {lowAfter.length > 0 && <div class="small" style="font-weight:600">Sotuvdan keyin kam qoladi: {lowAfter.map((x) => `${x.p.name} (${fmtQ(x.p, x.left)})`).join(', ')}</div>}
+            </div>
+          )}
           <div class="panel" style="background:var(--pine);color:var(--pine-ink);border:0;position:sticky;bottom:calc(var(--nav-h) + 10px)">
             <Kv k="Mahsulotlar" v={fmtAmt(cur, itemsSum)} />
             {disc > 0 && <Kv k="Chegirma" v={'−' + fmtAmt(cur, disc)} />}
@@ -173,7 +196,9 @@ function SaleNew() {
 export function receiptText(s: Sale): string {
   const st = settings.value;
   const lines = [st.brandName, `Sotuv: ${fmtDateTime(s.at)}`, `Mijoz: ${s.clientId ? maps.value.clients.get(s.clientId)?.name : s.clientName || 'Xaridor'}`, ''];
-  for (const it of s.items) { const p = maps.value.products.get(it.productId); lines.push(`${p?.name || ''}: ${it.dona} dona, ${fmtVol(it.vol, 3)}`, `  ${fmtAmt(s.cur, it.price)} / ${UNIT_LABEL[it.unit]} = ${fmtAmt(s.cur, it.sum)}`); }
+  for (const it of s.items) { const p = maps.value.products.get(it.productId); lines.push(`${p?.name || ''}: ${isGoods(p) ? fmtQ(p, it.dona) : `${it.dona} dona, ${fmtVol(it.vol, 3)}`}`, `  ${fmtAmt(s.cur, it.price)} / ${it.unit === 'q' ? unitOf(p) : UNIT_LABEL[it.unit]} = ${fmtAmt(s.cur, it.sum)}`); }
+  const g = sum(s.items.map((it) => weightOf(maps.value.products.get(it.productId), it.dona)));
+  if (g) lines.push(`Og‘irligi: ${fmtKg(g)}`);
   if (s.discount) lines.push(`Chegirma: −${fmtAmt(s.cur, s.discount)}`);
   lines.push(`JAMI: ${fmtAmt(s.cur, s.total)}`);
   for (const p of s.pays) lines.push(`${PAY_LABEL[p.method]}: ${fmtAmt(s.cur, p.amt)}`);
@@ -201,7 +226,7 @@ function SaleView({ id }: { id: string }) {
       <div class="cols">
         <section class="stack" style="gap:0">
           <Kv k="Mijoz" v={s.clientId ? <a href={'#/clients/' + s.clientId}>{maps.value.clients.get(s.clientId)?.name}</a> : s.clientName || 'Oddiy xaridor'} />
-          {s.items.map((it, i) => { const p = maps.value.products.get(it.productId); return <Kv key={i} k={`${p?.name || ''}: ${it.dona} dona, ${fmtVol(it.vol, 3)}, ${fmtLen(it.len)}`} v={fmtAmt(s.cur, it.sum)} />; })}
+          {s.items.map((it, i) => { const p = maps.value.products.get(it.productId); return <Kv key={i} k={`${p?.name || ''}: ${isGoods(p) ? fmtQ(p, it.dona) : `${it.dona} dona, ${fmtVol(it.vol, 3)}, ${fmtLen(it.len)}`}`} v={fmtAmt(s.cur, it.sum)} />; })}
           {s.discount > 0 && <Kv k="Chegirma" v={'−' + fmtAmt(s.cur, s.discount)} />}
           <div class="row between" style="padding:12px 0"><b>Jami</b><b class="big" style="font-size:34px">{fmtAmt(s.cur, s.total)}</b></div>
           {s.pays.map((p, i) => <Kv key={i} k={PAY_LABEL[p.method]} v={fmtAmt(s.cur, p.amt)} />)}

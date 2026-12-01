@@ -5,7 +5,8 @@ import { Icon } from '../ui/icons';
 import { db, update, put } from '../data/store';
 import { role, session, logEvent, mode, deviceDocId } from '../data/auth';
 import { isBoss } from '../data/perm';
-import { settings, rate, initials } from '../ui/hooks';
+import { settings, rate, initials, categories } from '../ui/hooks';
+import { isGoods, unitOf, fmtKg } from '../lib/units';
 import { openDialog } from '../ui/dialog';
 import { theme, setTheme } from '../ui/theme';
 import { live, productPiece, recipeShare } from '../domain/calc';
@@ -128,8 +129,8 @@ function Catalog() {
   return (
     <>
       <section class="stack" style="gap:8px">
-        <div class="sec-h"><h2>Mahsulotlar</h2><button class="btn pri sm" onClick={() => openDialog('product')}><Icon name="plus" size={18} />Mahsulot</button></div>
-        {prods.length ? <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nomi</th><th class="r">1 dona</th><th class="r">Narx</th><th /></tr></thead><tbody>{prods.map((p) => <tr key={p.id}><td><b style={p.active ? '' : 'color:var(--ink-3)'}>{p.name}</b><div class="small muted">{p.species}, {fmtLen(p.l)}</div></td><td class="r">{fmtVol(productPiece(p), 4)}</td><td class="r">{fmtAmt(p.cur, p.price)} / {p.unit === 'm3' ? 'm³' : p.unit}</td><td class="r nowrap"><button class="icon-btn" aria-label="Tahrirlash" onClick={() => openDialog('product', { id: p.id })}><Icon name="edit" size={18} /></button><button class="btn sm ghost" onClick={() => toggle('products', p.id, !p.active)}>{p.active ? 'Yashirish' : 'Qaytarish'}</button></td></tr>)}</tbody></table></div> : <Empty title="Mahsulot yo‘q" text="Taxta, brus, reyka kabi mahsulotlarni o‘lchami (mm) bilan qo‘shing: m³, metr va dona o‘zi hisoblanadi." />}
+        <div class="sec-h"><h2>Mahsulotlar</h2><div class="row" style="gap:6px"><button class="btn pri sm" onClick={() => openDialog('product')}><Icon name="plus" size={18} />Mahsulot</button><button class="btn sm" onClick={() => openDialog('product', { goods: true })}><Icon name="plus" size={18} />Tovar</button></div></div>
+        {prods.length ? <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nomi</th><th class="r">1 dona / og‘irlik</th><th class="r">Narx</th><th /></tr></thead><tbody>{prods.map((p) => <tr key={p.id}><td><b style={p.active ? '' : 'color:var(--ink-3)'}>{p.name}</b><div class="small muted">{[p.cat, isGoods(p) ? `tovar, ${unitOf(p)}` : `${p.species}, ${fmtLen(p.l)}`].filter(Boolean).join(' · ')}</div></td><td class="r">{isGoods(p) ? (p.gram ? fmtKg(p.gram) : '—') : fmtVol(productPiece(p), 4)}</td><td class="r">{fmtAmt(p.cur, p.price)} / {isGoods(p) ? unitOf(p) : p.unit === 'm3' ? 'm³' : p.unit}</td><td class="r nowrap"><button class="icon-btn" aria-label="Tahrirlash" onClick={() => openDialog('product', { id: p.id })}><Icon name="edit" size={18} /></button><button class="btn sm ghost" onClick={() => toggle('products', p.id, !p.active)}>{p.active ? 'Yashirish' : 'Qaytarish'}</button></td></tr>)}</tbody></table></div> : <Empty title="Mahsulot yo‘q" text="Taxta, brus, reyka kabi mahsulotlarni o‘lchami (mm) bilan qo‘shing: m³, metr va dona o‘zi hisoblanadi." />}
       </section>
       <section class="stack" style="gap:8px">
         <div class="sec-h"><h2>Andozalar: xom yog‘ochdan nima chiqadi</h2><button class="btn sm" onClick={() => openDialog('recipe')}><Icon name="plus" size={18} />Andoza</button></div>
@@ -147,6 +148,7 @@ function Catalog() {
       </section>
       <div class="cols">
         <RawNameEditor />
+        <ListEditor title="Mahsulot kategoriyalari" items={categories.value} placeholder="Masalan: Mahkamlagichlar" onSave={async (v) => { await update('settings', 'main', { categories: v }); }} />
         <ListEditor title="Yog‘och turlari" items={s.species || []} placeholder="Masalan: Qarag‘ay" onSave={async (v) => { await update('settings', 'main', { species: v }); }} />
         <ListEditor title="Harajat turlari" items={s.expenseCats || []} placeholder="Masalan: Arra tasmasi" onSave={async (v) => { await update('settings', 'main', { expenseCats: v }); }} />
       </div>

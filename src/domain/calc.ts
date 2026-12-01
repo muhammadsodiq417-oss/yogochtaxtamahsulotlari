@@ -260,11 +260,26 @@ export function sawFlow(db: DB, from: number, to: number) {
 }
 
 /* ---------- Tayyor mahsulot qoldig‘i ---------- */
+/** Ombor qatori. dona va boshqa *Dona maydonlari — asosiy miqdor: yog‘ochda dona, tovarda 1/1000 birlik (lib/units.ts) */
 export interface StockRow { product: Product; dona: number; vol: number; len: number; inDona: number; soldDona: number; retDona: number; adjDona: number }
+
+/** Kam qolgan mahsulotlar: qoldiq ≤ mahsulotning "kam qolish chegarasi" */
+export interface LowRow { product: Product; left: number; min: number }
+export function lowStock(db: DB, stock?: Map<string, StockRow>): LowRow[] {
+  const st = stock || productStock(db);
+  const out: LowRow[] = [];
+  for (const s of st.values()) {
+    const p = s.product;
+    if (p.del || p.active === false || !(p.min && p.min > 0)) continue;
+    if (s.dona <= p.min) out.push({ product: p, left: s.dona, min: p.min });
+  }
+  return out.sort((a, b) => a.left / a.min - b.left / b.min);
+}
 export function productStock(db: DB, until = Infinity): Map<string, StockRow> {
   const res = new Map<string, StockRow>();
   for (const p of db.products.filter((x) => !x.void)) res.set(p.id, { product: p, dona: 0, vol: 0, len: 0, inDona: 0, soldDona: 0, retDona: 0, adjDona: 0 });
   for (const o of live(db.outputs)) if (o.at <= until) { const s = res.get(o.productId); if (s) s.inDona += o.dona; }
+  for (const rc of live(db.receipts)) if (rc.at <= until) for (const it of rc.items) { const s = res.get(it.productId); if (s) s.inDona += it.dona; }
   for (const sale of live(db.sales)) if (sale.at <= until) for (const it of sale.items) { const s = res.get(it.productId); if (s) s.soldDona += it.dona; }
   for (const r of live(db.returns)) if (r.at <= until) for (const it of r.items) { const s = res.get(it.productId); if (s) s.retDona += it.dona; }
   for (const a of live(db.adjusts)) if (a.productId && a.at <= until) { const s = res.get(a.productId); if (s) s.adjDona += a.dona || 0; }
@@ -314,6 +329,7 @@ export function qtyFrom(p: Pick<Product, 't' | 'w' | 'l'>, unit: SellUnit, value
 }
 /** Mahsulot narxi bo‘yicha summa (narx — product.unit birligida, minor) */
 export function lineSum(unit: SellUnit, price: number, q: Qty): number {
+  if (unit === 'q') return mulDivRound(price, q.dona, 1000);   // tovar: narx × (asosiy miqdor / 1000)
   if (unit === 'm3') return priceByVol(price, q.vol);
   if (unit === 'metr') return priceByLen(price, q.len);
   return price * q.dona;
@@ -338,6 +354,7 @@ export function supplierBalances(db: DB, until = Infinity): Map<string, Bal> {
   const res = new Map<string, Bal>();
   const g = (id: string) => { let b = res.get(id); if (!b) { b = zb(); res.set(id, b); } return b; };
   for (const l of live(db.loads)) if (l.at <= until) g(l.supplierId)[l.cur] += l.total - l.paid;
+  for (const r of live(db.receipts)) if (r.at <= until && r.supplierId) g(r.supplierId)[r.cur] += r.total - r.paid;
   for (const p of live(db.supplierPays)) if (p.at <= until) g(p.supplierId)[p.applyCur] -= p.applyAmt;
   return res;
 }
@@ -445,6 +462,7 @@ export function cashflow(db: DB, from: number, to: number): CashRow[] {
   for (const p of live(db.clientPays)) if (inR(p.at)) rows.push({ t: p.at, kind: 'Mijoz to‘lovi', text: cl.get(p.clientId)?.name || '', cur: p.cur, amt: p.amt, method: p.method, sign: 1, ref: p.id });
   for (const r of live(db.returns)) if (inR(r.at) && r.refund) rows.push({ t: r.at, kind: 'Qaytarish', text: r.clientId ? cl.get(r.clientId)?.name || '' : 'Xaridor', cur: r.cur, amt: r.refund, method: r.refundMethod || 'naqd', sign: -1, ref: r.id });
   for (const l of live(db.loads)) if (inR(l.at) && l.paid) rows.push({ t: l.at, kind: 'Yuk uchun', text: sp.get(l.supplierId)?.name || '', cur: l.cur, amt: l.paid, method: l.payMethod || 'naqd', sign: -1, ref: l.id });
+  for (const r of live(db.receipts)) if (inR(r.at) && r.paid) rows.push({ t: r.at, kind: 'Tovar kirimi', text: (r.supplierId && sp.get(r.supplierId)?.name) || 'Ta’minotchisiz', cur: r.cur, amt: r.paid, method: r.payMethod || 'naqd', sign: -1, ref: r.id });
   for (const p of live(db.supplierPays)) if (inR(p.at)) rows.push({ t: p.at, kind: 'Ta’minotchiga', text: sp.get(p.supplierId)?.name || '', cur: p.cur, amt: p.amt, method: p.method, sign: -1, ref: p.id });
   for (const e of live(db.expenses)) if (inR(e.at)) rows.push({ t: e.at, kind: 'Harajat', text: e.cat + (e.note ? ': ' + e.note : ''), cur: e.cur, amt: e.amt, method: e.method, sign: -1, ref: e.id });
   for (const p of live(db.salaryPays)) if (inR(p.at) && (p.kind === 'avans' || p.kind === 'oylik')) rows.push({ t: p.at, kind: p.kind === 'avans' ? 'Avans' : 'Ish haqi', text: em.get(p.empId)?.name || '', cur: 'UZS', amt: p.amt, method: p.method, sign: -1, ref: p.id });

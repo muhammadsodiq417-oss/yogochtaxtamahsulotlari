@@ -1,7 +1,8 @@
 /* Kunlik hisobot: bir kunda nima bo‘ldi — oddiy jumlalar bilan.
    Ilovada ko‘rsatiladi va "Eshitish" tugmasi bilan ovoz chiqarib o‘qiladi. */
 import type { DB } from '../data/types';
-import { live, byId, productStock, outLines, payroll, currentRate } from './calc';
+import { live, byId, productStock, outLines, payroll, currentRate, lowStock } from './calc';
+import { fmtQ } from '../lib/units';
 import { convert, fmtAmt, fmtInt, fmtUZS, fmtVol, sum, type Cur } from '../lib/num';
 import { raw, Raw } from '../lib/words';
 
@@ -72,13 +73,28 @@ export function dailyReport(db: DB, from: number, to: number): DailyReport {
     const lines: string[] = [];
     if (sales.length) {
       const by = zero(), debt = zero(); for (const s of sales) { by[s.cur] += s.total; debt[s.cur] += s.debt; }
-      const dona = sum(sales.flatMap((s) => s.items.map((i) => i.dona)));
-      lines.push(`${sales.length} ta sotuv: ${fmtInt(dona)} dona mahsulot, ${money(by)}.`);
+      // yog‘och mahsuloti donada; tovarlar o‘z birligida (kg, qop…) alohida
+      const its = sales.flatMap((s) => s.items);
+      const dona = sum(its.filter((i) => prods.get(i.productId)?.kind !== 'goods').map((i) => i.dona));
+      const g = new Map<string, number>();
+      for (const i of its) if (prods.get(i.productId)?.kind === 'goods') g.set(i.productId, (g.get(i.productId) || 0) + i.dona);
+      lines.push(`${sales.length} ta sotuv: ${money(by)}.`);
+      if (dona) lines.push(`Yog‘och mahsuloti: ${fmtInt(dona)} dona.`);
+      if (g.size) lines.push(`Qurilish mollari: ${[...g.entries()].map(([id, q]) => `${prods.get(id)?.name || ''} ${fmtQ(prods.get(id), q)}`).join(', ')}.`);
       if (debt.UZS || debt.USD) lines.push(`Shundan nasiyaga: ${money(debt)}.`);
     }
     if (rets.length) { const by = zero(); for (const r of rets) by[r.cur] += r.total; lines.push(`Qaytarildi: ${rets.length} ta, ${money(by)}.`); }
     if (cpays.length) { const by = zero(); for (const p of cpays) by[p.cur] += p.amt; lines.push(`Mijozlar qarzidan to‘ladi: ${money(by)}.`); }
     sections.push({ title: 'Savdo', lines });
+  }
+
+  // 4b. Tovar kirimi
+  const rcs = live(db.receipts).filter((r) => inR(r.at));
+  if (rcs.length) {
+    const by = zero(), debt = zero(); for (const r of rcs) { by[r.cur] += r.total; debt[r.cur] += r.total - r.paid; }
+    const lines = [`${rcs.length} ta kirim: ${rcs.flatMap((r) => r.items).map((it) => `${prods.get(it.productId)?.name || ''} ${fmtQ(prods.get(it.productId), it.dona)}`).join(', ')}.`, `Summasi ${money(by)}.`];
+    if (debt.UZS || debt.USD) lines.push(`Ta’minotchiga qarz qoldi: ${money(debt)}.`);
+    sections.push({ title: 'Tovar kirimi', lines });
   }
 
   // 5. Harajat
@@ -94,8 +110,13 @@ export function dailyReport(db: DB, from: number, to: number): DailyReport {
   // 6. Ombor (har doim)
   // kun oxiridagi holat: kelgan − arraga berilgan ± tuzatish
   const rawRest = sum(live(db.loads).filter((l) => l.at <= to).map((l) => l.vol)) - sum(live(db.batches).filter((b) => b.at <= to).map((b) => b.vol)) + sum(live(db.adjusts).filter((a) => a.loadId && a.at <= to).map((a) => a.vol || 0));
-  const st = [...productStock(db, to).values()].filter((s) => s.dona > 0);
-  sections.push({ title: 'Ombor', lines: [`${Raw()} qoldig‘i: ${fmtVol(rawRest)}. Tayyor mahsulot: ${fmtInt(sum(st.map((s) => s.dona)))} dona, ${fmtVol(sum(st.map((s) => s.vol)))}.`] });
+  const stock = productStock(db, to);
+  const st = [...stock.values()].filter((s) => s.dona > 0 && s.product.kind !== 'goods');
+  const gcount = [...stock.values()].filter((s) => s.dona > 0 && s.product.kind === 'goods').length;
+  sections.push({ title: 'Ombor', lines: [`${Raw()} qoldig‘i: ${fmtVol(rawRest)}. Tayyor mahsulot: ${fmtInt(sum(st.map((s) => s.dona)))} dona, ${fmtVol(sum(st.map((s) => s.vol)))}.${gcount ? ` Qurilish mollari: ${gcount} xil.` : ''}`] });
+  // 7. Kam qolganlar (ogohlantirish)
+  const lows = lowStock(db, stock);
+  if (lows.length) sections.push({ title: 'Kam qolgan', lines: [lows.map((x) => `${x.product.name}: ${fmtQ(x.product, x.left)}`).join(', ') + '.'] });
 
   return { from, to, sections, empty };
 }

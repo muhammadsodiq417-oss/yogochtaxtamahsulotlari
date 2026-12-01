@@ -127,6 +127,12 @@ service cloud.firestore {
       allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']) && onlyVoid());
       allow delete: if false;
     }
+    match /receipts/{id} {
+      allow read: if hasRole(['egasi', 'menejer', 'omborchi', 'sotuvchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'omborchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']) && onlyVoid());
+      allow delete: if false;
+    }
     match /clientPays/{id} {
       allow read: if hasRole(['egasi', 'menejer', 'sotuvchi']);
       allow create: if hasRole(['egasi', 'menejer', 'sotuvchi']) && devOk() && stampedCreate(id);

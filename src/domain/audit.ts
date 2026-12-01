@@ -3,6 +3,7 @@
 import type { DB, Severity, Issue, AuditRun } from '../data/types';
 import { convert, fmtAmt, fmtVol, fmtUZS, mulDivRound, pieceVol, priceByVol, type Cur } from '../lib/num';
 import { gostVolume } from '../lib/gost';
+import { fmtQ } from '../lib/units';
 import { dayKey, startOfDay, DAY, fmtDateTime, parseDayKey } from '../lib/dates';
 import { live, byId, loadStats, batchStats, productStock, clientBalances, supplierBalances, currentRate, balToUZS, lineSum, sizePiece, rowText, type Bal } from './calc';
 import { raw, Raw } from '../lib/words';
@@ -15,7 +16,7 @@ export const findingId = (f: Finding) => 'i' + fnv(f.code + '|' + [...f.refs].so
 
 export const CHECKS = [
   'Sotuv summasi = mahsulotlar − chegirma', 'Sotuv summasi = to‘lovlar + nasiya', 'Nasiya faqat mijozga', 'Qaytarish summasi va soni', 'Yuk hajmi GOST jadvali bo‘yicha',
-  'Yuk summasi = narx × hajm', 'To‘lov kurs bo‘yicha o‘tkazilgan', 'Arraga berilgan ≤ kelgan yuk', 'Chiqim ≤ partiya hajmi', 'Ombor manfiy emas',
+  'Yuk summasi = narx × hajm', 'Tovar kirimi = narx × miqdor, to‘lov ≤ jami', 'To‘lov kurs bo‘yicha o‘tkazilgan', 'Arraga berilgan ≤ kelgan yuk', 'Chiqim ≤ partiya hajmi', 'Ombor manfiy emas',
   'Ombor: boshlang‘ich + kirim − sotuv + qaytarish ± tuzatish = yakuniy', 'Mijoz qarzi ikki usulda bir xil', 'Ta’minotchi qarzi ikki usulda bir xil', 'Kassa va bank manfiy emas',
   'Kassa sanog‘i farqi', 'Takroriy amallar', 'Nasiya chegarasi', 'Narx ro‘yxatdagidan keskin farq', 'Kurs keskin o‘zgarishi', 'Yopilgan kun o‘zgarmagan',
   'Bog‘liq yozuvlar mavjud (yuk, partiya, mahsulot, mijoz)', 'Kelajak sanali yozuvlar', 'Bekor qilish sababi yozilgan'
@@ -27,7 +28,8 @@ export function closingAt(db: DB, until: number) {
   const stock = productStock(db, until);
   const rr = currentRate(db);
   let stockDona = 0, stockVol = 0;
-  for (const s of stock.values()) { stockDona += s.dona; stockVol += s.vol; }
+  // tovarlar o‘z birligida (kg, qop…) — dona yig‘indisiga qo‘shilmaydi
+  for (const s of stock.values()) { if (s.product.kind !== 'goods') stockDona += s.dona; stockVol += s.vol; }
   const cb = clientBalances(db, until), sb = supplierBalances(db, until);
   const sumB = (m: Map<string, Bal>, c: Cur) => [...m.values()].reduce((a, b) => a + b[c], 0);
   let logsIn = 0, logsOut = 0;
@@ -67,7 +69,7 @@ export function runAudit(db: DB, day: string = dayKey(Date.now()), now = Date.no
     for (const it of s.items) {
       const p = products.get(it.productId);
       if (!p) { add({ code: 'fk_product', severity: 'critical', title: 'Sotuvda noma’lum mahsulot', text: `Sotuv ${fmtDateTime(s.at)}`, refs: [s.id] }); continue; }
-      if (it.dona <= 0) add({ code: 'sale_qty', severity: 'critical', title: 'Sotuvda noto‘g‘ri miqdor', text: `${p.name}: ${it.dona} dona`, refs: [s.id] });
+      if (it.dona <= 0) add({ code: 'sale_qty', severity: 'critical', title: 'Sotuvda noto‘g‘ri miqdor', text: `${p.name}: ${fmtQ(p, it.dona)}`, refs: [s.id] });
       const exp = lineSum(it.unit, it.price, { dona: it.dona, vol: it.vol, len: it.len });
       if (exp !== it.sum) add({ code: 'sale_line', severity: 'critical', title: 'Sotuv qatori summasi noto‘g‘ri', text: `${p.name}: narx × miqdor = ${fmtAmt(s.cur, exp)}, yozilgan ${fmtAmt(s.cur, it.sum)}`, diff: fmtAmt(s.cur, it.sum - exp), refs: [s.id] });
       if (p.cur === s.cur && p.unit === it.unit && p.price > 0) {
@@ -112,6 +114,22 @@ export function runAudit(db: DB, day: string = dayKey(Date.now()), now = Date.no
     if (!suppliers.has(l.supplierId)) add({ code: 'fk_supplier', severity: 'critical', title: 'Yuk noma’lum ta’minotchidan', text: `Yuk ${fmtDateTime(l.at)}`, refs: [l.id] });
   }
 
+  /* 3b. Tovar kirimi: qator = narx × miqdor, jami = qatorlar, to‘lov ≤ jami */
+  for (const r of live(db.receipts)) {
+    let tot = 0;
+    for (const it of r.items) {
+      const p = products.get(it.productId);
+      if (!p) { add({ code: 'fk_product', severity: 'critical', title: 'Kirimda noma’lum mahsulot', text: `Kirim ${fmtDateTime(r.at)}`, refs: [r.id] }); continue; }
+      const exp = p.kind === 'goods' ? mulDivRound(it.price, it.dona, 1000) : it.price * it.dona;
+      if (it.dona <= 0 || exp !== it.sum) add({ code: 'rcpt_line', severity: 'critical', title: 'Kirim qatori summasi noto‘g‘ri', text: `${p.name}: narx × miqdor = ${fmtAmt(r.cur, exp)}, yozilgan ${fmtAmt(r.cur, it.sum)}`, diff: fmtAmt(r.cur, it.sum - exp), refs: [r.id] });
+      tot += it.sum;
+    }
+    if (tot !== r.total) add({ code: 'rcpt_total', severity: 'critical', title: 'Kirim jami qatorlar yig‘indisiga teng emas', text: `Kirim ${fmtDateTime(r.at)}: qatorlar ${fmtAmt(r.cur, tot)}, jami ${fmtAmt(r.cur, r.total)}`, diff: fmtAmt(r.cur, r.total - tot), refs: [r.id] });
+    if (r.paid < 0 || r.paid > r.total) add({ code: 'rcpt_paid', severity: 'critical', title: 'Kirim uchun to‘lov noto‘g‘ri', text: `Kirim ${fmtDateTime(r.at)}: to‘langan ${fmtAmt(r.cur, r.paid)}, jami ${fmtAmt(r.cur, r.total)}`, refs: [r.id] });
+    if (r.supplierId && !suppliers.has(r.supplierId)) add({ code: 'fk_supplier', severity: 'critical', title: 'Kirim noma’lum ta’minotchidan', text: `Kirim ${fmtDateTime(r.at)}`, refs: [r.id] });
+    if (!r.supplierId && r.paid !== r.total) add({ code: 'rcpt_debt_nosup', severity: 'critical', title: 'Ta’minotchisiz kirimda qarz qolgan', text: `Kirim ${fmtDateTime(r.at)}: qarz hech kimga yozilmagan`, refs: [r.id] });
+  }
+
   /* 4. To‘lovlar kursi */
   for (const [col, title] of [['clientPays', 'Mijoz to‘lovi'], ['supplierPays', 'Ta’minotchiga to‘lov']] as const) {
     for (const p of live((db as any)[col]) as any[]) {
@@ -139,11 +157,12 @@ export function runAudit(db: DB, day: string = dayKey(Date.now()), now = Date.no
   /* 6. Ombor: ikki mustaqil usul bilan */
   const stock = productStock(db);
   for (const s of stock.values()) {
-    if (s.dona < 0) add({ code: 'neg_stock', severity: 'critical', title: 'Ombor qoldig‘i manfiy', text: `${s.product.name}: ${s.dona} dona. Kirim yozilmagan yoki ortiqcha sotilgan.`, diff: `${s.dona} dona`, refs: [s.product.id] });
+    if (s.dona < 0) add({ code: 'neg_stock', severity: 'critical', title: 'Ombor qoldig‘i manfiy', text: `${s.product.name}: ${fmtQ(s.product, s.dona)}. Kirim yozilmagan yoki ortiqcha sotilgan.`, diff: fmtQ(s.product, s.dona), refs: [s.product.id] });
   }
   const replay = new Map<string, number>();
   const ev: [number, string, number][] = [];
   for (const o of live(db.outputs)) ev.push([o.at, o.productId, o.dona]);
+  for (const rc of live(db.receipts)) for (const it of rc.items) ev.push([rc.at, it.productId, it.dona]);
   for (const s of sales) for (const it of s.items) ev.push([s.at, it.productId, -it.dona]);
   for (const r of live(db.returns)) for (const it of r.items) ev.push([r.at, it.productId, it.dona]);
   for (const a of live(db.adjusts)) if (a.productId) ev.push([a.at, a.productId, a.dona || 0]);
@@ -170,6 +189,7 @@ export function runAudit(db: DB, day: string = dayKey(Date.now()), now = Date.no
   const sb = supplierBalances(db);
   const s2 = new Map<string, Bal>();
   for (const l of live(db.loads)) g2(s2, l.supplierId)[l.cur] += priceByVol(l.price, l.vol) - l.paid;
+  for (const r of live(db.receipts)) if (r.supplierId) g2(s2, r.supplierId)[r.cur] += r.items.reduce((a, it) => a + it.sum, 0) - r.paid;
   for (const p of live(db.supplierPays)) g2(s2, p.supplierId)[p.applyCur] -= p.applyAmt;
   for (const [id, b] of s2) { const a = sb.get(id) || { UZS: 0, USD: 0 }; if (a.UZS !== b.UZS || a.USD !== b.USD) add({ code: 'supplier_recon', severity: 'critical', title: 'Ta’minotchi qarzi yuklar summasiga mos emas', text: suppliers.get(id)?.name || id, diff: `${fmtAmt('UZS', a.UZS - b.UZS)}; ${fmtAmt('USD', a.USD - b.USD)}`, refs: [id] }); }
 
@@ -239,7 +259,8 @@ export function runAudit(db: DB, day: string = dayKey(Date.now()), now = Date.no
   for (const c of ['UZS', 'USD'] as Cur[]) { const d = tAfter.cash[c] + tAfter.bank[c] - tBefore.cash[c] - tBefore.bank[c]; if (d >= 0) cashIn[c] = d; else cashOut[c] = -d; }
   const totals: Record<string, number> = {
     revenue: pr.revenue, cogs: pr.cogs, gross: pr.gross, expenses: pr.expenses, payroll: pr.payroll, tax: pr.tax, net: pr.net, sales: pr.salesCount,
-    purchases: live(db.loads).filter((l) => l.at >= from && l.at <= to).reduce((a, l) => a + convert(l.total, l.cur, 'UZS', l.rate100 || fr), 0),
+    purchases: live(db.loads).filter((l) => l.at >= from && l.at <= to).reduce((a, l) => a + convert(l.total, l.cur, 'UZS', l.rate100 || fr), 0)
+      + live(db.receipts).filter((r) => r.at >= from && r.at <= to).reduce((a, r) => a + convert(r.total, r.cur, 'UZS', r.rate100 || fr), 0),
     netFlowUZS: cashIn.UZS - cashOut.UZS, netFlowUSD: cashIn.USD - cashOut.USD,
     invValue: inventoryValue(db, cg).total
   };

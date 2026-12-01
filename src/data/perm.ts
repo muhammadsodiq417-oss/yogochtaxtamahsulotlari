@@ -12,6 +12,8 @@ export const READ: Record<Col, Role[]> = {
   batches: ALL, outputs: ALL, adjusts: ALL,
   sales: ['egasi', 'menejer', 'sotuvchi', 'omborchi'],
   returns: ['egasi', 'menejer', 'sotuvchi', 'omborchi'],
+  // Tovar kirimi: sotuvchi qoldiqni bilishi uchun o‘qiydi (kirim narxini ilova unga ko‘rsatmaydi)
+  receipts: ['egasi', 'menejer', 'omborchi', 'sotuvchi'],
   clientPays: ['egasi', 'menejer', 'sotuvchi'],
   supplierPays: BOSS,
   expenses: ['egasi', 'menejer', 'sotuvchi'],
@@ -33,6 +35,7 @@ export const WRITE: Record<Col, Role[]> = {
   adjusts: ['egasi', 'menejer', 'omborchi'],
   sales: ['egasi', 'menejer', 'sotuvchi'],
   returns: ['egasi', 'menejer', 'sotuvchi'],
+  receipts: ['egasi', 'menejer', 'omborchi'],
   clientPays: ['egasi', 'menejer', 'sotuvchi'],
   supplierPays: BOSS,
   expenses: ['egasi', 'menejer', 'sotuvchi'],
@@ -50,8 +53,9 @@ export const can = (role: Role | undefined, col: Col, kind: 'read' | 'write' = '
 export const isBoss = (role?: Role) => role === 'egasi' || role === 'menejer';
 
 /** Bo‘limlarga kirish huquqi (menyu uchun) */
-export type Page = 'home' | 'loads' | 'saw' | 'stock' | 'sales' | 'returns' | 'clients' | 'suppliers' | 'debts' | 'expenses' | 'staff' | 'reports' | 'journal' | 'settings' | 'audit' | 'cash';
+export type Page = 'panel' | 'home' | 'loads' | 'saw' | 'stock' | 'sales' | 'returns' | 'clients' | 'suppliers' | 'debts' | 'expenses' | 'staff' | 'reports' | 'journal' | 'settings' | 'audit' | 'cash';
 export const PAGE_ROLES: Record<Page, Role[]> = {
+  panel: BOSS,
   home: ALL,
   loads: ['egasi', 'menejer', 'omborchi'],
   saw: ALL,

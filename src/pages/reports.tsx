@@ -4,19 +4,24 @@ import { RangePick, Seg, Empty, toast } from '../ui/kit';
 import { Icon } from '../ui/icons';
 import { db } from '../data/store';
 import { settings } from '../ui/hooks';
-import { productionReport, salesReport, financeReport, debtsReport, stockReport, payrollReport, type Table } from '../domain/reports';
+import { productionReport, salesReport, financeReport, debtsReport, stockReport, payrollReport, analysisReport, type Table } from '../domain/reports';
+import { salesAnalysis } from '../domain/analysis';
+import { maps } from '../ui/hooks';
+import { fmtUZS } from '../lib/num';
+import { fmtQ } from '../lib/units';
 import { rangeOf, fmtDateTime, toLocalInput, fromLocalInput, dayKey, toDateInput, fromDateInput, startOfDay, DAY, type Range } from '../lib/dates';
 import { DailyCard } from '../ui/daily';
 import { toCSV, toXLSX, download } from '../lib/export';
 import { logEvent } from '../data/auth';
 
-type Kind = 'daily' | 'prod' | 'sales' | 'fin' | 'debts' | 'stock' | 'pay';
-const KINDS: [Kind, string][] = [['daily', 'Kunlik'], ['prod', 'Ishlab chiqarish'], ['sales', 'Savdo'], ['fin', 'Foyda va kassa'], ['debts', 'Qarzlar'], ['stock', 'Ombor'], ['pay', 'Ish haqi']];
+type Kind = 'daily' | 'analysis' | 'prod' | 'sales' | 'fin' | 'debts' | 'stock' | 'pay';
+const KINDS: [Kind, string][] = [['daily', 'Kunlik'], ['prod', 'Ishlab chiqarish'], ['sales', 'Savdo'], ['analysis', 'Savdo tahlili'], ['fin', 'Foyda va kassa'], ['debts', 'Qarzlar'], ['stock', 'Ombor'], ['pay', 'Ish haqi']];
 
 export function build(kind: Kind, r: Range): Table[] {
   const d = db.value;
   switch (kind) {
     case 'daily': return [];
+    case 'analysis': return analysisReport(d, r.from, r.to);
     case 'prod': return productionReport(d, r.from, r.to);
     case 'sales': return salesReport(d, r.from, r.to);
     case 'fin': return financeReport(d, r.from, r.to);
@@ -38,6 +43,52 @@ export function TableView({ t }: { t: Table }) {
         </table></div>
       ) : <Empty title="Ma’lumot yo‘q" />}
       {t.note && <p class="small muted" style="margin:0">{t.note}</p>}
+    </section>
+  );
+}
+
+/** Savdo tahlili: asosiy raqamlar va eng ko‘p sotilganlar (ustunlar bilan) */
+const STATUS_CLS: Record<string, string> = { 'O‘smoqda ↑': 'ok', 'Kamaymoqda ↓': 'debt', 'Sotilmayapti': 'debt', 'Tez tugaydi': 'saw', 'Yangi': 'ready', 'Barqaror': 'neutral' };
+function AnalysisTop({ from, to }: { from: number; to: number }) {
+  const a = salesAnalysis(db.value, from, to);
+  const pm = maps.value.products;
+  const top = a.rows.filter((r) => r.sum > 0).slice(0, 8);
+  const max = Math.max(1, ...top.map((r) => r.sum));
+  const pct = (x: number | null) => (x === null ? '—' : `${x > 0 ? '+' : ''}${Math.round(x * 1000) / 10}%`);
+  return (
+    <section class="stack" style="gap:12px">
+      <div class="figs">
+        <div class="fig"><span class="l">Tushum</span><span class="b">{fmtUZS(a.total)}</span><span class={'n ' + (a.change !== null && a.change < 0 ? 'debt' : '')}>oldingi davrga {pct(a.change)}</span></div>
+        <div class="fig"><span class="l">Sotuvlar</span><span class="b">{a.count}</span><span class="n">o‘rtacha chek {fmtUZS(a.avgCheck)}</span></div>
+        <div class="fig"><span class="l">Yalpi foyda</span><span class="b">{fmtUZS(a.profit)}</span><span class="n">marja {a.total > 0 ? Math.round((a.profit / a.total) * 1000) / 10 : 0}%</span></div>
+        <div class="fig"><span class="l">Sotilmayotgan</span><span class={'b' + (a.idle.length ? ' debt' : '')}>{a.idle.length} xil</span><span class="n">omborda bor, sotuv yo‘q</span></div>
+      </div>
+      <div class="cols">
+        <section class="stack" style="gap:6px">
+          <h2 style="font-size:17px">Eng ko‘p sotilgan</h2>
+          {top.length ? top.map((r) => (
+            <div key={r.productId} style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:6px 0;border-bottom:1px solid var(--line-2)">
+              <span style="font-weight:500">{r.name} <span class={'chip ' + (STATUS_CLS[r.status] || 'neutral')} style="height:20px;font-size:11px;margin-left:4px">{r.status}</span></span><b class="num">{fmtUZS(r.sum)}</b>
+              <div class="bar" style="grid-column:1/-1"><span style={`width:${Math.round((r.sum / max) * 100)}%`} /></div>
+              <span class="small muted" style="grid-column:1/-1">{fmtQ(pm.get(r.productId), r.qty)} · ulushi {Math.round(r.share * 1000) / 10}% · {pct(r.change)} · ABC: {r.abc}{r.daysLeft !== null ? ` · qoldiq ${r.daysLeft} kunga yetadi` : ''}</span>
+            </div>
+          )) : <Empty title="Bu davrda sotuv yo‘q" />}
+        </section>
+        <section class="stack" style="gap:6px">
+          <h2 style="font-size:17px">Kategoriyalar</h2>
+          {a.cats.length ? a.cats.map((c) => (
+            <div key={c.key} style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:6px 0;border-bottom:1px solid var(--line-2)">
+              <span>{c.key}</span><b class="num">{Math.round(c.share * 1000) / 10}%</b>
+              <div class="bar" style="grid-column:1/-1"><span style={`width:${Math.round(c.share * 100)}%`} /></div>
+              <span class="small muted" style="grid-column:1/-1">{fmtUZS(c.sum)} · oldingi davrga {pct(c.change)}</span>
+            </div>
+          )) : <Empty title="Ma’lumot yo‘q" />}
+          {a.sellers.length > 0 && <>
+            <h2 style="font-size:17px;margin-top:8px">Sotuvchilar</h2>
+            {a.sellers.map((x) => <div key={x.key} class="kv"><span>{x.key}: {x.n} ta sotuv</span><b>{fmtUZS(x.sum)}</b></div>)}
+          </>}
+        </section>
+      </div>
     </section>
   );
 }
@@ -86,6 +137,7 @@ export function ReportsPage() {
       </div>
       <div class="print-only"><h1 style="font-size:22px">{label}</h1><p>{meta}</p></div>
       <p class="small muted no-print" style="margin:0">{meta}</p>
+      {kind === 'analysis' && <AnalysisTop from={range.from} to={range.to} />}
       {tables.map((t) => <TableView key={t.title} t={t} />)}
       </>)}
     </Shell>

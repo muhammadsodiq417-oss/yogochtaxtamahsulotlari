@@ -9,6 +9,9 @@ import { setRawName } from '../lib/words';
 export const settings = computed<Settings>(() => db.value.settings.find((s) => s.id === 'main') || ({ id: 'main', brandName: 'Torets', species: ['Qarag‘ay'], expenseCats: ['Boshqa'], lockMinutes: 10, defaultCur: 'UZS' } as any));
 // Xom ashyo nomi (yog‘och, g‘o‘la, brus…) butun ilovada sozlamadan olinadi
 effect(() => setRawName(settings.value.rawName));
+export const DEFAULT_CATS = ['Yog‘och mahsulotlari', 'Qurilish mollari', 'Mahkamlagichlar', 'Bo‘yoq va kimyo', 'Tom yopish', 'Asboblar'];
+/** Mahsulot kategoriyalari (Sozlamalardan; bo‘sh bo‘lsa standart ro‘yxat) */
+export const categories = computed<string[]>(() => (settings.value.categories?.length ? settings.value.categories : DEFAULT_CATS));
 export const rate = computed(() => currentRate(db.value));
 export const maps = computed(() => ({
   clients: byId(db.value.clients), suppliers: byId(db.value.suppliers), products: byId(db.value.products), machines: byId(db.value.machines),

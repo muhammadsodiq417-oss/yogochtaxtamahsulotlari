@@ -1,3 +1,4 @@
+import type { GoodsUnit } from '../lib/units';
 import type { Cur } from '../lib/num';
 
 /** Har bir yozuvning umumiy maydonlari */
@@ -24,6 +25,7 @@ export interface Settings extends Base {
   brandName: string;
   brandLogo?: string;   // data URL (kichraytirilgan)
   species: string[];
+  categories?: string[];   // mahsulot kategoriyalari
   rawName?: string;
   reportTime?: string;     // kunlik hisobot eslatmasi, "20:00"        // xom ashyo nomi: "yog‘och" (standart), "g‘o‘la", "brus"…
   expenseCats: string[];
@@ -35,10 +37,18 @@ export interface Settings extends Base {
 }
 export interface Rate extends Base { rate100: number; note?: string }
 
-export type SellUnit = 'm3' | 'dona' | 'metr';
+/** Narx birligi. 'q' — tovar (qurilish mollari): narx o‘z birligining 1 tasi uchun (1 kg, 1 qop, 1 litr…) */
+export type SellUnit = 'm3' | 'dona' | 'metr' | 'q';
 export interface Product extends Base {
   name: string;
-  t: number; w: number; l: number;   // mm
+  /** wood — arradan chiqadigan yog‘och mahsuloti (o‘lchami bor); goods — sotib olib sotiladigan tovar (qurilish mollari) */
+  kind?: 'wood' | 'goods';
+  gunit?: GoodsUnit;                 // tovar birligi: kg, qop, litr, m²…
+  cat?: string;                      // kategoriya
+  min?: number;                      // kam qolish chegarasi (asosiy miqdorda: dona yoki 1/1000 birlik)
+  cost?: number;                     // tovar: odatiy kirim narxi (1 birlik, cur da)
+  gram?: number;                     // 1 dona / 1 birlik og‘irligi, gramm
+  t: number; w: number; l: number;   // mm (tovarda 0)
   species?: string;
   unit: SellUnit;                    // asosiy narx birligi
   price: number; cur: Cur;           // 1 birlik narxi (minor)
@@ -116,6 +126,7 @@ export interface Order extends Base {
 /** Arradan chiqqan tayyor mahsulot */
 export interface Output extends Base { batchId: string; machineId: string; productId: string; dona: number; vol: number; workers: string[] }
 
+/** dona — asosiy miqdor: yog‘ochda dona, tovarda 1/1000 birlik (lib/units.ts) */
 export interface SaleItem { productId: string; dona: number; vol: number; len: number; unit: SellUnit; price: number; sum: number }
 export interface Payment { method: PayMethod; amt: number }
 export type PayMethod = 'naqd' | 'karta' | 'click' | 'payme' | 'otkazma';
@@ -147,6 +158,18 @@ export interface Return extends Base {
   note?: string;
 }
 /** Mijozdan to‘lov (nasiya uchun) */
+/** Tovar kirimi: ta’minotchidan sotib olingan mahsulot. dona — asosiy miqdor, price — 1 birlik kirim narxi, sum — cur da */
+export interface ReceiptItem { productId: string; dona: number; price: number; sum: number }
+export interface Receipt extends Base {
+  supplierId?: string;
+  items: ReceiptItem[];
+  cur: Cur;
+  total: number;
+  rate100: number;
+  paid: number;                // shu zahoti to‘langan (cur da), qolgani ta’minotchiga qarz
+  payMethod?: PayMethod;
+  note?: string;
+}
 export interface ClientPay extends Base { clientId: string; cur: Cur; amt: number; method: PayMethod; rate100: number; applyCur: Cur; applyAmt: number; note?: string }
 /** Ta'minotchiga to‘lov */
 export interface SupplierPay extends Base { supplierId: string; cur: Cur; amt: number; method: PayMethod; rate100: number; applyCur: Cur; applyAmt: number; note?: string }
@@ -183,6 +206,7 @@ export interface DB {
   outputs: Output[];
   sales: Sale[];
   returns: Return[];
+  receipts: Receipt[];
   clientPays: ClientPay[];
   supplierPays: SupplierPay[];
   expenses: Expense[];
@@ -200,4 +224,4 @@ export interface DB {
   orders: Order[];
 }
 export type Col = keyof DB;
-export const COLS: Col[] = ['settings', 'rates', 'products', 'machines', 'suppliers', 'clients', 'employees', 'loads', 'batches', 'outputs', 'sales', 'returns', 'clientPays', 'supplierPays', 'expenses', 'attendance', 'salaryPays', 'adjusts', 'log', 'users', 'devices', 'transfers', 'cashCounts', 'audits', 'issues', 'recipes', 'orders'];
+export const COLS: Col[] = ['settings', 'rates', 'products', 'machines', 'suppliers', 'clients', 'employees', 'loads', 'batches', 'outputs', 'sales', 'returns', 'receipts', 'clientPays', 'supplierPays', 'expenses', 'attendance', 'salaryPays', 'adjusts', 'log', 'users', 'devices', 'transfers', 'cashCounts', 'audits', 'issues', 'recipes', 'orders'];

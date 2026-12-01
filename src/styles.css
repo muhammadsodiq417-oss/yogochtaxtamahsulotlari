@@ -316,3 +316,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .daily.due { border-color: var(--bark); box-shadow: 0 0 0 2px var(--pine-soft); }
 .daily-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .daily-sec { line-height: 1.45; }
+.live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 4px; vertical-align: middle; animation: livepulse 2s ease-in-out infinite; }
+@keyframes livepulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }

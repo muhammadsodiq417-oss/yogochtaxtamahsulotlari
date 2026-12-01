@@ -11,7 +11,7 @@ import { raw, Raw } from '../lib/words';
 
 export interface JRow { key: string; t: number; text: string; who: string; col: string; id: string; void?: boolean; kind: string }
 
-const KIND: Record<string, string> = { loads: 'Yuk', batches: 'Arra', outputs: 'Tayyor', sales: 'Sotuv', returns: 'Qaytarish', clientPays: 'To‘lov', supplierPays: 'Ta’minotchi', expenses: 'Harajat', salaryPays: 'Ish haqi', adjusts: 'Sanoq', transfers: 'Kassa', cashCounts: 'Kassa', products: 'Mahsulot', clients: 'Mijoz', suppliers: 'Ta’minotchi', employees: 'Hodim', machines: 'Stanok', rates: 'Kurs', log: 'Tizim' };
+const KIND: Record<string, string> = { loads: 'Yuk', batches: 'Arra', outputs: 'Tayyor', sales: 'Sotuv', returns: 'Qaytarish', receipts: 'Kirim', clientPays: 'To‘lov', supplierPays: 'Ta’minotchi', expenses: 'Harajat', salaryPays: 'Ish haqi', adjusts: 'Sanoq', transfers: 'Kassa', cashCounts: 'Kassa', products: 'Mahsulot', clients: 'Mijoz', suppliers: 'Ta’minotchi', employees: 'Hodim', machines: 'Stanok', rates: 'Kurs', log: 'Tizim' };
 
 export function journal(d: DB): JRow[] {
   const cl = byId(d.clients), sp = byId(d.suppliers), pr = byId(d.products), ma = byId(d.machines), em = byId(d.employees);
@@ -20,6 +20,7 @@ export function journal(d: DB): JRow[] {
   const who = (x: any) => [x.byName, devs.get(x.dev + '|' + x.by)].filter(Boolean).join(', ');
   const push = (col: Col, x: any, text: string) => rows.push({ key: col + x.id, t: x.ct || x.at, text, who: who(x), col, id: x.id, void: x.void, kind: KIND[col] || col });
   for (const x of d.loads) push('loads', x, `Yuk qabul qilindi: ${sp.get(x.supplierId)?.name || ''}, ${x.count} dona ${raw()}, ${fmtVol(x.vol)}, ${fmtAmt(x.cur, x.total)}`);
+  for (const x of d.receipts) push('receipts', x, `Tovar kirimi: ${(x.supplierId && sp.get(x.supplierId)?.name) || 'ta’minotchisiz'}, ${x.items.length} xil, ${fmtAmt(x.cur, x.total)}`);
   for (const x of d.batches) push('batches', x, `Arraga berildi: ${ma.get(x.machineId)?.name || ''}, ${x.count} dona, ${fmtVol(x.vol)}`);
   for (const x of d.outputs) push('outputs', x, `Tayyor mahsulot: ${pr.get(x.productId)?.name || ''}, ${x.dona} dona`);
   for (const x of d.sales) push('sales', x, `Sotuv: ${x.clientId ? cl.get(x.clientId)?.name || '' : x.clientName || 'xaridor'}, ${fmtAmt(x.cur, x.total)}${x.debt ? `, ${fmtAmt(x.cur, x.debt)} nasiyaga` : ''}`);

@@ -8,7 +8,7 @@ import { role, session } from '../data/auth';
 import { can, isBoss } from '../data/perm';
 import { rate, maps, fmtBal } from '../ui/hooks';
 import { openDialog } from '../ui/dialog';
-import { loadStats, hourly, live, productStock, clientBalances, supplierBalances, balToUZS, overdue, batchStats, orderStats, visibleOrders, rawLabel, payroll } from '../domain/calc';
+import { loadStats, hourly, live, productStock, clientBalances, supplierBalances, balToUZS, overdue, batchStats, orderStats, visibleOrders, rawLabel, payroll, lowStock } from '../domain/calc';
 import { fmtVol, fmtUZS, fmtInt, fmtLen, fmtScaled, mulDivRound, convert, sum, pct } from '../lib/num';
 import { startOfDay, startOfMonth, DAY, fmtLong, fmtTime, fmtRel, dayKey } from '../lib/dates';
 import { DailyCard } from '../ui/daily';
@@ -20,6 +20,7 @@ import { tills, profit, inventoryValue } from '../domain/finance';
 import { fmtDateTime } from '../lib/dates';
 import { fmtAmt } from '../lib/num';
 import { raw, Raw } from '../lib/words';
+import { fmtQ } from '../lib/units';
 
 const volFmt = (v: number) => fmtVol(v);
 
@@ -85,6 +86,7 @@ export function Home() {
   return (
     <Shell title="Bosh panel" sub={fmtLong(day) + (isToday ? ', ' + fmtTime(Date.now()) : '')} flush>
       {r === 'arrachi' && <><OrdersStrip /><MyWork day={day} dEnd={dEnd} /></>}
+      {r === 'sotuvchi' && <MySales day={day} dEnd={dEnd} />}
       <section class="hero">
         <div class="row between" style="gap:8px">
           <div class="row" style="gap:4px">
@@ -183,6 +185,31 @@ export function Home() {
 }
 
 /** Admin nazorat paneli: audit holati, kassa, bank, foyda, ombor qiymati, zaxira */
+/** Sotuvchi: o‘z savdosi (tanlangan kun), eng ko‘p sotgani va kam qolgan mahsulotlar */
+function MySales({ day, dEnd }: { day: number; dEnd: number }) {
+  const me = session.value!;
+  const rr = rate.value;
+  const mine = live(db.value.sales).filter((s) => s.by === me.uid && s.at >= day && s.at <= dEnd);
+  const tot = sum(mine.map((s) => convert(s.total, s.cur, 'UZS', s.rate100 || rr)));
+  const debt = sum(mine.map((s) => convert(s.debt, s.cur, 'UZS', s.rate100 || rr)));
+  const by = new Map<string, number>();
+  for (const s of mine) for (const it of s.items) by.set(it.productId, (by.get(it.productId) || 0) + it.dona);
+  const pm = maps.value.products;
+  const lows = lowStock(db.value);
+  const isToday = day === startOfDay(Date.now());
+  return (
+    <section class="panel stack" style="gap:10px">
+      <div class="sec-h"><h2>Mening savdom: {isToday ? 'bugun' : fmtLong(day)}</h2><button class="btn pri sm" onClick={() => go('sales/new')}><Icon name="sale" size={16} />Sotuv</button></div>
+      <div class="figs">
+        <div class="fig"><span class="l">Sotdim</span><span class="b">{fmtUZS(tot)}</span><span class="n">{mine.length} ta sotuv</span></div>
+        <div class="fig"><span class="l">Shundan nasiyaga</span><span class={'b' + (debt ? ' debt' : '')}>{fmtUZS(debt)}</span></div>
+      </div>
+      {by.size > 0 && <div class="small">{[...by.entries()].map(([id, q]) => `${pm.get(id)?.name || ''} ${fmtQ(pm.get(id), q)}`).join(' · ')}</div>}
+      {lows.length > 0 && <div class="alert warn">Kam qolgan: {lows.slice(0, 8).map((x) => `${x.product.name} (${fmtQ(x.product, x.left)})`).join(', ')}</div>}
+    </section>
+  );
+}
+
 /** Arrachi: bugun (tanlangan kun) qaysi mahsulotdan qancha chiqardi va qancha ish haqi oldi */
 function MyWork({ day, dEnd }: { day: number; dEnd: number }) {
   const me = session.value;

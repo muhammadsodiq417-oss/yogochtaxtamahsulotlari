@@ -1,11 +1,13 @@
 /* Hisobot jadvallari: ekranda ko‘rsatish va Excel/CSV/PDF ga chiqarish uchun bitta manba */
 import type { DB } from '../data/types';
 import { PAY_LABEL } from '../data/types';
-import { live, byId, payroll, productStock, clientBalances, supplierBalances, loadStats, cashflow, currentRate, productPiece, balToUZS, sawFlow, orderStats, rawLabel, loadOutcome } from './calc';
+import { live, byId, payroll, productStock, clientBalances, supplierBalances, loadStats, cashflow, currentRate, productPiece, balToUZS, sawFlow, orderStats, rawLabel, loadOutcome, lowStock } from './calc';
 import { profit, tills, cogs } from './finance';
 import { convert, fmtVol, fmtAmt, fmtLen, fmtInt, fmtScaled, mulDivRound, sum, M3, type Cur } from '../lib/num';
 import { dayKey, fmtDateTime, fmtDate, DAY, startOfDay } from '../lib/dates';
 import { raw, Raw } from '../lib/words';
+import { fmtQ } from '../lib/units';
+import { salesAnalysis } from './analysis';
 
 export type Cell = string | number;
 export interface Table { title: string; cols: string[]; num?: boolean[]; rows: Cell[][]; foot?: Cell[]; note?: string }
@@ -86,12 +88,12 @@ export function salesReport(db: DB, from: number, to: number): Table[] {
   const uzs = (amt: number, cur: Cur, r: number) => convert(amt, cur, 'UZS', r || fr);
   const byP = new Map<string, { dona: number; vol: number; sum: number }>();
   for (const s of sales) for (const it of s.items) { const x = byP.get(it.productId) || { dona: 0, vol: 0, sum: 0 }; x.dona += it.dona; x.vol += it.vol; x.sum += uzs(it.sum, s.cur, s.rate100); byP.set(it.productId, x); }
-  const prodT: Table = { title: 'Mahsulot bo‘yicha sotuv', cols: ['Mahsulot', 'Dona', 'm³', 'Summa (so‘m)'], num: [false, true, true, true], rows: [...byP.entries()].sort((a, b) => b[1].sum - a[1].sum).map(([id, x]) => [pm.get(id)?.name || '—', fmtInt(x.dona), v2(x.vol), fmtInt(x.sum)]), foot: ['Jami', fmtInt(sum([...byP.values()].map((x) => x.dona))), v2(sum([...byP.values()].map((x) => x.vol))), fmtInt(sum([...byP.values()].map((x) => x.sum)))] };
+  const prodT: Table = { title: 'Mahsulot bo‘yicha sotuv', cols: ['Mahsulot', 'Miqdor', 'm³', 'Summa (so‘m)'], num: [false, true, true, true], rows: [...byP.entries()].sort((a, b) => b[1].sum - a[1].sum).map(([id, x]) => [pm.get(id)?.name || '—', fmtQ(pm.get(id), x.dona), v2(x.vol), fmtInt(x.sum)]), foot: ['Jami', '', v2(sum([...byP.values()].map((x) => x.vol))), fmtInt(sum([...byP.values()].map((x) => x.sum)))] };
   const byC = new Map<string, { n: number; sum: number; debt: number }>();
   for (const s of sales) { const k = s.clientId || '-'; const x = byC.get(k) || { n: 0, sum: 0, debt: 0 }; x.n++; x.sum += uzs(s.total, s.cur, s.rate100); x.debt += uzs(s.debt, s.cur, s.rate100); byC.set(k, x); }
   const cliT: Table = { title: 'Mijozlar bo‘yicha', cols: ['Mijoz', 'Sotuvlar', 'Summa (so‘m)', 'Nasiyaga (so‘m)'], num: [false, true, true, true], rows: [...byC.entries()].sort((a, b) => b[1].sum - a[1].sum).map(([id, x]) => [id === '-' ? 'Oddiy xaridorlar' : cm.get(id)?.name || '—', x.n, fmtInt(x.sum), fmtInt(x.debt)]) };
-  const listT: Table = { title: 'Sotuvlar ro‘yxati', cols: ['Vaqt', 'Mijoz', 'Mahsulot', 'Summa', 'To‘landi', 'Nasiya', 'Sotuvchi'], num: [false, false, false, true, true, true, false], rows: sales.map((s) => [fmtDateTime(s.at), s.clientId ? cm.get(s.clientId)?.name || '' : s.clientName || 'Xaridor', s.items.map((i) => `${pm.get(i.productId)?.name} ${i.dona} dona`).join('; '), fmtAmt(s.cur, s.total), fmtAmt(s.cur, s.total - s.debt), fmtAmt(s.cur, s.debt), s.byName || '']) };
-  const retT: Table = { title: 'Qaytarishlar', cols: ['Vaqt', 'Mijoz', 'Mahsulot', 'Summa', 'Pul qaytarildi'], num: [false, false, false, true, true], rows: rets.map((r) => [fmtDateTime(r.at), r.clientId ? cm.get(r.clientId)?.name || '' : 'Xaridor', r.items.map((i) => `${pm.get(i.productId)?.name} ${i.dona} dona`).join('; '), fmtAmt(r.cur, r.total), fmtAmt(r.cur, r.refund)]) };
+  const listT: Table = { title: 'Sotuvlar ro‘yxati', cols: ['Vaqt', 'Mijoz', 'Mahsulot', 'Summa', 'To‘landi', 'Nasiya', 'Sotuvchi'], num: [false, false, false, true, true, true, false], rows: sales.map((s) => [fmtDateTime(s.at), s.clientId ? cm.get(s.clientId)?.name || '' : s.clientName || 'Xaridor', s.items.map((i) => `${pm.get(i.productId)?.name} ${fmtQ(pm.get(i.productId), i.dona)}`).join('; '), fmtAmt(s.cur, s.total), fmtAmt(s.cur, s.total - s.debt), fmtAmt(s.cur, s.debt), s.byName || '']) };
+  const retT: Table = { title: 'Qaytarishlar', cols: ['Vaqt', 'Mijoz', 'Mahsulot', 'Summa', 'Pul qaytarildi'], num: [false, false, false, true, true], rows: rets.map((r) => [fmtDateTime(r.at), r.clientId ? cm.get(r.clientId)?.name || '' : 'Xaridor', r.items.map((i) => `${pm.get(i.productId)?.name} ${fmtQ(pm.get(i.productId), i.dona)}`).join('; '), fmtAmt(r.cur, r.total), fmtAmt(r.cur, r.refund)]) };
   return [prodT, cliT, listT, retT];
 }
 
@@ -139,12 +141,20 @@ export function debtsReport(db: DB, to: number): Table[] {
 }
 
 export function stockReport(db: DB, to: number): Table[] {
-  const st = [...productStock(db, to).values()].filter((s) => s.dona !== 0 || s.product.active);
-  const prodT: Table = { title: `Tayyor mahsulot qoldig‘i (${fmtDate(to)})`, cols: ['Mahsulot', 'Dona', 'Metr', 'm³', 'Kirim', 'Sotildi', 'Qaytdi', 'Tuzatish'], num: [false, true, true, true, true, true, true, true], rows: st.map((s) => [s.product.name, fmtInt(s.dona), fmtLen(s.len, false), v2(s.vol), s.inDona, s.soldDona, s.retDona, s.adjDona]), foot: ['Jami', fmtInt(sum(st.map((s) => s.dona))), fmtLen(sum(st.map((s) => s.len)), false), v2(sum(st.map((s) => s.vol))), '', '', '', ''], note: 'Formula: kirim − sotildi + qaytdi ± tuzatish = qoldiq' };
+  const all = [...productStock(db, to).values()].filter((s) => s.dona !== 0 || s.product.active);
+  const st = all.filter((s) => s.product.kind !== 'goods');
+  const gs = all.filter((s) => s.product.kind === 'goods');
+  const cg = cogs(db, to);
+  const goodsT: Table = { title: `Qurilish mollari qoldig‘i (${fmtDate(to)})`, cols: ['Tovar', 'Kategoriya', 'Qoldiq', 'Kirim', 'Sotildi', 'Qaytdi', 'Tuzatish', 'Kam qolish chegarasi', 'Qiymati (so‘m)'], num: [false, false, true, true, true, true, true, true, true],
+    rows: gs.map((s) => [s.product.name, s.product.cat || '', fmtQ(s.product, s.dona), fmtQ(s.product, s.inDona, false), fmtQ(s.product, s.soldDona, false), fmtQ(s.product, s.retDona, false), fmtQ(s.product, s.adjDona, false), s.product.min ? fmtQ(s.product, s.product.min) : '—', fmtInt(s.dona > 0 ? cg.prodValue.get(s.product.id) || 0 : 0)]),
+    foot: ['Jami', '', '', '', '', '', '', '', fmtInt(sum(gs.map((s) => (s.dona > 0 ? cg.prodValue.get(s.product.id) || 0 : 0))))], note: 'Qiymati — o‘rtacha kirim narxi bo‘yicha (tannarx).' };
+  const lw = lowStock(db, productStock(db, to));
+  const lowT: Table = { title: 'Kam qolgan mahsulotlar', cols: ['Mahsulot', 'Kategoriya', 'Qoldiq', 'Chegara'], num: [false, false, true, true], rows: lw.map((x) => [x.product.name, x.product.cat || '', fmtQ(x.product, x.left), fmtQ(x.product, x.min)]) };
+  const prodT: Table = { title: `Yog‘och mahsuloti qoldig‘i (${fmtDate(to)})`, cols: ['Mahsulot', 'Dona', 'Metr', 'm³', 'Kirim', 'Sotildi', 'Qaytdi', 'Tuzatish'], num: [false, true, true, true, true, true, true, true], rows: st.map((s) => [s.product.name, fmtInt(s.dona), fmtLen(s.len, false), v2(s.vol), s.inDona, s.soldDona, s.retDona, s.adjDona]), foot: ['Jami', fmtInt(sum(st.map((s) => s.dona))), fmtLen(sum(st.map((s) => s.len)), false), v2(sum(st.map((s) => s.vol))), '', '', '', ''], note: 'Formula: kirim − sotildi + qaytdi ± tuzatish = qoldiq' };
   const sm = byId(db.suppliers);
   const ls = [...loadStats(db).values()].filter((s) => s.restVol > 0);
   const logT: Table = { title: `${Raw()} qoldig‘i`, cols: ['Yuk', 'Ta’minotchi', 'Turi va o‘lchami', 'Qoldi, dona', 'Qoldi, m³'], num: [false, false, false, true, true], rows: ls.map((s) => [fmtDateTime(s.load.at), sm.get(s.load.supplierId)?.name || '', rawLabel(s.load, s.restRows), s.restCount, v2(s.restVol)]), foot: ['Jami', '', '', sum(ls.map((s) => s.restCount)), v2(sum(ls.map((s) => s.restVol)))] };
-  return [prodT, logT];
+  return [lowT, prodT, ...(gs.length ? [goodsT] : []), logT];
 }
 
 export function payrollReport(db: DB, from: number, to: number): Table[] {
@@ -154,3 +164,29 @@ export function payrollReport(db: DB, from: number, to: number): Table[] {
 }
 
 export { dayKey, M3 };
+
+/* ---------- Savdo tahlili ---------- */
+const pctS = (x: number | null) => (x === null ? '—' : `${x > 0 ? '+' : ''}${Math.round(x * 1000) / 10}%`);
+export function analysisReport(db: DB, from: number, to: number): Table[] {
+  const a = salesAnalysis(db, from, to);
+  const pm = byId(db.products);
+  const summary: Table = { title: 'Savdo tahlili: umumiy', cols: ['Ko‘rsatkich', 'Qiymat'], num: [false, true], rows: [
+    ['Tushum (chegirmagacha, qaytarish ayirilgan)', fmtInt(a.total)],
+    ['Oldingi shuncha davr', fmtInt(a.prevTotal)],
+    ['O‘zgarish', pctS(a.change)],
+    ['Sotuvlar soni', a.count],
+    ['O‘rtacha chek', fmtInt(a.avgCheck)],
+    ['Tannarx', fmtInt(a.cost)],
+    ['Yalpi foyda', fmtInt(a.profit)],
+    ['Marja', a.total > 0 ? pctS(a.profit / a.total).replace('+', '') : '—'],
+  ], note: 'Summalar so‘mda, sotuv kursi bo‘yicha. Oldingi davr — xuddi shu uzunlikdagi oldingi oraliq.' };
+  const prodT: Table = { title: 'Mahsulotlar: qaysi qanday sotilmoqda', cols: ['Mahsulot', 'Kategoriya', 'Sotildi', 'Tushum', 'Ulushi', 'Oldingi davrga', 'Foyda', 'Marja', 'Kuniga o‘rtacha', 'Qoldiq', 'Yetadi, kun', 'ABC', 'Holati'],
+    num: [false, false, true, true, true, true, true, true, true, true, true, false, false],
+    rows: a.rows.map((r) => { const p = pm.get(r.productId); return [r.name, r.cat, fmtQ(p, r.qty), fmtInt(r.sum), pctS(r.share).replace('+', ''), pctS(r.change), fmtInt(r.profit), r.margin === null ? '—' : pctS(r.margin).replace('+', ''), fmtQ(p, Math.round(r.perDay)), fmtQ(p, r.stock), r.daysLeft === null ? '—' : r.daysLeft, r.sum > 0 ? r.abc : '—', r.status]; }),
+    note: 'ABC: A — tushumning 80% ini beradigan asosiy mahsulotlar, B — keyingi 15%, C — qolgani. “Yetadi” — hozirgi qoldiq shu tezlikda necha kunga yetishi.' };
+  const catT: Table = { title: 'Kategoriyalar bo‘yicha', cols: ['Kategoriya', 'Tushum', 'Ulushi', 'Oldingi davrga'], num: [false, true, true, true], rows: a.cats.map((c) => [c.key, fmtInt(c.sum), pctS(c.share).replace('+', ''), pctS(c.change)]) };
+  const selT: Table = { title: 'Sotuvchilar bo‘yicha', cols: ['Sotuvchi', 'Sotuvlar', 'Tushum', 'O‘rtacha chek', 'Nasiyaga'], num: [false, true, true, true, true], rows: a.sellers.map((s) => [s.key, s.n, fmtInt(s.sum), fmtInt(s.n ? Math.round(s.sum / s.n) : 0), fmtInt(s.debt || 0)]) };
+  const idleT: Table = { title: 'Sotilmayotgan mahsulotlar (omborda bor)', cols: ['Mahsulot', 'Kategoriya', 'Qoldiq', 'Oxirgi sotuv'], num: [false, false, true, false], rows: a.idle.map((r) => [r.name, r.cat, fmtQ(pm.get(r.productId), r.stock), r.lastSale ? fmtDateTime(r.lastSale) : 'hech qachon']) };
+  const dayT: Table = { title: 'Kunlar bo‘yicha', cols: ['Sana', 'Sotuvlar', 'Tushum'], num: [false, true, true], rows: a.byDay.map((d) => [fmtDate(d.t), d.n, fmtInt(d.sum)]) };
+  return [summary, prodT, catT, selT, idleT, dayT];
+}

@@ -12,13 +12,18 @@ Yog‘ochga ishlov berish va uning savdosi uchun web ilova. Telefon va kompyuter
 - **O‘lchov birliklari.** Mahsulot o‘lchami (mm) bo‘yicha m³, metr va dona bir-biriga aniq aylanadi.
 - **Ombor.** Tayyor mahsulot va g‘o‘la qoldig‘i; har mahsulot harakati: boshlang‘ich + kirim − sotuv + qaytarish ± sanoq = yakuniy. Manfiy qoldiq bloklanadi.
 - **Savdo.** Mijoz, mahsulotlar (dona, m³ yoki metrda), chegirma, naqd/karta/Click/Payme/o‘tkazma, nasiya va muddat, nasiya chegarasi, chek (chop etish, Telegram uchun nusxa). **Qaytarish (vozvrat)** sotuvdan yoki alohida.
+- **Qurilish mollari (tovar).** Yog‘ochdan tashqari sotib olib sotiladigan tovarlar: sement, mix, fanera, bo‘yoq… Har biri o‘z **o‘lchov birligida**: dona, kg, tonna, litr, metr, m², m³, qop, list, pachka, rulon, quti, banka, komplekt, juft (kasr bilan: 2,5 kg). **Og‘irlik**: 1 birlik og‘irligi yoziladi, sotuvda jami og‘irlik chiqadi. **Kategoriyalar** (Sozlamalarda tahrirlanadi), sotuv va omborda kategoriya bo‘yicha tanlash. **Tovar kirimi**: ta’minotchidan miqdor va kirim narxi, to‘langani kassadan chiqadi, qolgani ta’minotchiga qarz; foyda haqiqiy kirim narxidan (o‘rtacha tannarx). Miqdor bazada 1/1000 birlik aniqlikda butun son bilan saqlanadi.
+- **Kam qolganda ogohlantirish.** Har mahsulotga “kam qolish chegarasi” yoziladi: ombor, Admin panel, sotuvchining sahifasi va kunlik hisobotda ogohlantiriladi; sotuv formasida “sotuvdan keyin kam qoladi” deb ko‘rsatiladi.
+- **Savdo tahlili** (Hisobotlar → Savdo tahlili): har mahsulot bo‘yicha sotilgan miqdor, tushum, ulushi, oldingi shuncha davrga nisbatan o‘sish/kamayish, foyda va marja, kuniga o‘rtacha, qoldiq necha kunga yetishi, ABC (A — tushumning 80%), holati (O‘smoqda, Kamaymoqda, Tez tugaydi, Yangi, Sotilmayapti); kategoriyalar, sotuvchilar, kunlar bo‘yicha.
+- **Admin panel** (egasi va menejer): hamma narsa real vaqtda bir sahifada — savdo, pul tushumi, nasiya, kassa, yalpi foyda, arra sexi, soatlik savdo, eng ko‘p sotilganlar, sotuvchilar, kategoriyalar, ogohlantirishlar va oxirgi amallar. Bugun / 7 kun / shu oy.
+- **Sotuvchi roli**: sotuv, qaytarish, mijozlar va nasiya; bosh sahifada “Mening savdom” (bugun qancha sotdi, qaysi mahsulotdan) va kam qolgan mahsulotlar. Admin panel, hisobotlar va kirim narxlari unga ko‘rinmaydi.
 - **Mijozlar va ta’minotchilar bazasi.** Qarz ikki valyutada, akt sverka (boshlang‘ich qoldiq, harakatlar, yakuniy qoldiq), muddati o‘tgan nasiyalar.
 - **Harajatlar.** Turlari bo‘yicha.
 - **Hodimlar.** Kunbay (davomat bo‘yicha), ishbay: **mahsulot turiga qarab** (har mahsulotning arrachi haqi × chiqargan miqdori) yoki arralangan xom ashyo m³, tayyor mahsulot m³ yoki dona; partiyadagi ishchilar soniga teng bo‘linadi. Oylik (to‘liq bo‘lmagan oy kunlar ulushi bilan). Avans, ish haqi, bonus, jarima. Arrachi o‘z telefonida “Mening ishim”: bugun qaysi mahsulotdan nechta chiqardi va qancha ish haqi oldi.
 - **Dollar kursi** qo‘lda belgilanadi; har amal o‘z vaqtidagi kurs bilan saqlanadi.
 - **Hisobotlar.** Ishlab chiqarish (kun va soat bo‘yicha), savdo, foyda va kassa, qarzlar, ombor, ish haqi. **Excel, CSV, PDF** ga saqlash. Davr soatigacha tanlanadi.
 - **Kunlik hisobot.** Bosh panelda va Hisobotlar → Kunlik: yuk qabul, arraga berilgan, chiqqan mahsulot, chiqim va otxod, arrachilar ish haqi, savdo, harajat, ombor — oddiy jumlalar bilan. **“Eshitish”** tugmasi ovoz chiqarib o‘qiydi (raqamlar o‘zbekcha so‘z bilan; o‘zbekcha ovoz bo‘lmasa rus ovozi kirill yozuvida o‘qiydi; eng yaxshi ovoz — Microsoft Edge). Admin Sozlamalar → Umumiy → Kunlik hisobotda vaqtni belgilaydi: shu vaqtda eslatma va bildirishnoma chiqadi. Ishlab chiqarish hisobotida har yuk bo‘yicha “kirdi → arraga → chiqdi” jadvali.
-- **Audit (mustaqil tekshiruv).** Har kuni avtomatik va istalgan payt qo‘lda. 23 ta tekshiruv: sotuv = mahsulotlar − chegirma = to‘lov + nasiya, GOST hajmi, yuk summasi, kurs bo‘yicha o‘tkazish, arraga ortiqcha berish, ombor ikki usulda, qarzlar ikki usulda, kassa sanog‘i farqi, takroriy amallar, kursning keskin o‘zgarishi, **yopilgan kun keyin o‘zgartirilgani** va boshqalar. Nomuvofiqlik farqi va yozuvlar ID si bilan yoziladi, jimgina tuzatilmaydi, faqat admin izoh bilan yopadi.
+- **Audit (mustaqil tekshiruv).** Har kuni avtomatik va istalgan payt qo‘lda. 24 ta tekshiruv: sotuv = mahsulotlar − chegirma = to‘lov + nasiya, GOST hajmi, yuk summasi, kurs bo‘yicha o‘tkazish, arraga ortiqcha berish, ombor ikki usulda, qarzlar ikki usulda, kassa sanog‘i farqi, takroriy amallar, kursning keskin o‘zgarishi, **yopilgan kun keyin o‘zgartirilgani** va boshqalar. Nomuvofiqlik farqi va yozuvlar ID si bilan yoziladi, jimgina tuzatilmaydi, faqat admin izoh bilan yopadi.
 - **Kassa va bank** alohida: boshlang‘ich qoldiq, kassa amallari (naqd → bank, egasi oldi/qo‘ydi), kassani sanash.
 - **Zaxira.** Har kuni avtomatik (qurilmada 7 kunlik), faylga yuklab olish, SHA-256 nazorat summasi bilan tekshirish va tiklash (tiklash sinovi tugmasi bor).
 - **Brend.** Egasi nomi va logotipini Sozlamalarda o‘zgartiradi.
@@ -72,7 +77,7 @@ GitHub Pages manzili (`muhammadsodiq417-oss.github.io/yogochtaxtamahsulotlari`) 
 npm ci
 npm run dev          # ishlab chiqish
 npm run typecheck    # tiplar
-npm test             # 108 ta unit va integratsiya testi
+npm test             # 118 ta unit va integratsiya testi
 npx vite-node tools/gen-rules.ts   # firestore.rules ni yangilash
 VITE_LOCAL_ONLY=1 npm run build && npx vite preview --port 4173 &
 python3 tests/e2e.py # brauzerda to‘liq sinov (telefon va kompyuter); boshqa brauzer: CHROME_PATH=/usr/bin/google-chrome

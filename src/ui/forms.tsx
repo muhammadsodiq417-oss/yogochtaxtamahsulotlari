@@ -6,7 +6,8 @@ import { Icon } from './icons';
 import { db, put, update } from '../data/store';
 import { session, role, logEvent, createUser, changeOwnPassword, isServer, setLocalPassword } from '../data/auth';
 import { can, isBoss } from '../data/perm';
-import { settings, rate, maps, activeProducts, activeMachines, activeEmployees, fmtBal } from './hooks';
+import { settings, rate, maps, activeProducts, activeMachines, activeEmployees, fmtBal, categories } from './hooks';
+import { GOODS_UNITS, unitOf, decOf, fmtQ, isGoods, type GoodsUnit } from '../lib/units';
 import { loadStats, batchStats, productStock, clientBalances, supplierBalances, live, productPiece, qtyFrom, exactVol, lineOf, planFromRecipe, recipeShare, orderStats, visibleOrders, rawLabel, rowPiece, rowText, hasRows, outputPay } from '../domain/calc';
 import { raw, Raw } from '../lib/words';
 import { convert, fmtAmt, fmtDona, fmtInt, fmtLen, fmtRate, fmtVol, fmtScaled, fmtUZS, M3, mulDivRound, type Cur } from '../lib/num';
@@ -479,48 +480,85 @@ function PartyForm({ kind, id }: { kind: 'client' | 'supplier'; id?: string }) {
 
 /* ---------- Mahsulot ---------- */
 const KINDS = ['Taxta', 'Brus', 'Reyka', 'Pol taxtasi', 'Vagonka', 'Gorbil', 'Boshqa'];
-function ProductForm({ id }: { id?: string }) {
+function ProductForm({ id, goods }: { id?: string; goods?: boolean }) {
   const cur = id ? db.value.products.find((x) => x.id === id) : null;
-  const [kind, setKind] = useState(cur ? cur.name.split(' ')[0] : 'Taxta');
-  const [t, setT] = useState<number | null>(cur?.t ?? 25);
-  const [w, setW] = useState<number | null>(cur?.w ?? 150);
-  const [l, setL] = useState<number | null>(cur?.l ?? 6000);
+  const cats = categories.value;
+  const [pk, setPk] = useState<'wood' | 'goods'>(cur?.kind || (goods ? 'goods' : 'wood'));
+  const isG = pk === 'goods';
+  const [kind, setKind] = useState(cur && cur.kind !== 'goods' ? cur.name.split(' ')[0] : 'Taxta');
+  const [t, setT] = useState<number | null>(cur?.t || 25);
+  const [w, setW] = useState<number | null>(cur?.w || 150);
+  const [l, setL] = useState<number | null>(cur?.l || 6000);
   const [name, setName] = useState(cur?.name || '');
   const [species, setSpecies] = useState(cur?.species || settings.value.species?.[0] || '');
-  const [unit, setUnit] = useState<SellUnit>(cur?.unit || 'm3');
+  const [cat, setCat] = useState(cur?.cat ?? (goods ? (cats.find((c) => /qurilish/i.test(c)) || cats[0] || '') : (cats.find((c) => /yog/i.test(c)) || '')));
+  const [gunit, setGunit] = useState<GoodsUnit>(cur?.gunit || 'dona');
+  const [unit, setUnit] = useState<SellUnit>(cur && cur.kind !== 'goods' ? cur.unit : 'm3');
   const [pc, setPc] = useState<Cur>(cur?.cur || 'UZS');
   const [price, setPrice] = useState<number | null>(cur?.price ?? null);
+  const [cost, setCost] = useState<number | null>(cur?.cost ?? null);
+  const [gram, setGram] = useState<number | null>(cur?.gram ?? null);
+  const [min, setMin] = useState<number | null>(cur?.min ?? null);
   const [payUnit, setPayUnit] = useState<SellUnit>(cur?.sawPay?.unit || 'dona');
   const [payRate, setPayRate] = useState<number | null>(cur?.sawPay?.rate ?? null);
   const [busy, run] = useBusy();
+  const gp = { kind: pk, gunit } as const;
+  const uLabel = unitOf(gp), dec = decOf(gp);
   const auto = `${kind} ${t || 0}×${w || 0}×${l || 0}`;
-  const finalName = (name.trim() || auto);
-  const pv = (t || 0) * (w || 0) * (l || 0);
-  const err = !t || !w || !l ? 'O‘lchamlarni kiriting (mm)' : t > 1000 || w > 1000 || l > 20000 ? 'O‘lcham juda katta' : price === null || price < 0 ? 'Narxni kiriting' : (db.value.products.some((p) => p.id !== id && !p.del && p.name === finalName) ? 'Bu nomli mahsulot bor' : '');
+  const finalName = isG ? name.trim() : (name.trim() || auto);
+  const pv = isG ? 0 : (t || 0) * (w || 0) * (l || 0);
+  const dupName = db.value.products.some((p) => p.id !== id && !p.del && p.name === finalName);
+  const err = isG
+    ? (finalName.length < 2 ? 'Tovar nomini kiriting' : price === null || price < 0 ? 'Sotuv narxini kiriting' : dupName ? 'Bu nomli mahsulot bor' : '')
+    : (!t || !w || !l ? 'O‘lchamlarni kiriting (mm)' : t > 1000 || w > 1000 || l > 20000 ? 'O‘lcham juda katta' : price === null || price < 0 ? 'Narxni kiriting' : dupName ? 'Bu nomli mahsulot bor' : '');
+  const addCat = async (c: string) => { const v = c.trim(); if (!v) return; if (!cats.includes(v)) await update('settings', 'main', { categories: [...cats, v] }); setCat(v); };
   const save = () => run(async () => {
     if (err) throw new Error(err);
-    const data = { name: finalName, t: t!, w: w!, l: l!, species, unit, price: price!, cur: pc, sawPay: payRate && payRate > 0 ? { unit: payUnit, rate: payRate } : null, active: true };
+    const common = { name: finalName, cat: cat || '', min: min && min > 0 ? min : 0, gram: gunit === 'kg' || gunit === 'tonna' ? 0 : (gram || 0), price: price!, cur: pc, active: true };
+    const data = isG
+      ? { ...common, kind: 'goods' as const, gunit, unit: 'q' as SellUnit, cost: cost ?? 0, t: 0, w: 0, l: 0, species: '', sawPay: null }
+      : { ...common, kind: 'wood' as const, t: t!, w: w!, l: l!, species, unit, sawPay: payRate && payRate > 0 ? { unit: payUnit, rate: payRate } : null };
     if (id) await update('products', id, data); else await put('products', data);
     toast('Mahsulot saqlandi'); closeDialog();
   });
   return (
-    <Sheet title={id ? 'Mahsulotni tahrirlash' : 'Yangi mahsulot'} onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} />}>
-      <Field label="Turi"><Seg value={kind} onChange={setKind} options={KINDS.map((k) => [k, k])} /></Field>
-      <div class="grid3"><Field label="Qalinligi"><NumInput value={t} onValue={setT} unit="mm" /></Field><Field label="Eni"><NumInput value={w} onValue={setW} unit="mm" /></Field><Field label="Uzunligi"><NumInput value={l} onValue={setL} unit="mm" /></Field></div>
-      <Field label="Nomi" hint={`Bo‘sh qoldirilsa: ${auto}`}><input class="inp" value={name} placeholder={auto} onInput={(e) => setName((e.target as HTMLInputElement).value)} /></Field>
-      <Field label="Yog‘och turi"><Select value={species} onChange={setSpecies} options={(settings.value.species || []).map((s) => [s, s])} /></Field>
-      {pv > 0 && <div class="panel tint stack" style="gap:2px"><Kv k="1 dona hajmi" v={fmtVol(pv, 4)} /><Kv k="1 m³ da" v={`${fmtScaled(mulDivRound(M3, 100, pv), 2, 2, true)} dona`} /><Kv k="1 dona uzunligi" v={fmtLen(l || 0)} /></div>}
-      <Field label="Narx qaysi birlikda"><Seg value={unit} onChange={setUnit} options={[['m3', '1 m³'], ['dona', '1 dona'], ['metr', '1 metr']]} /></Field>
-      <div class="grid2"><Field label="Valyuta"><Seg value={pc} onChange={(c) => { setPc(c); setPrice(null); }} options={CURS} /></Field><Field label="Sotuv narxi"><MoneyInput value={price} onValue={setPrice} cur={pc} /></Field></div>
-      <div class="panel stack" style="gap:8px">
-        <b>Arrachi haqi</b>
-        <span class="small muted">Arrachi shu mahsulotni kiritganda ish haqi o‘zi hisoblanadi. Bir partiyada bir necha arrachi bo‘lsa, teng bo‘linadi.</span>
-        <div class="grid2">
-          <Field label="Nima uchun"><Seg value={payUnit} onChange={setPayUnit} options={[['dona', '1 dona'], ['metr', '1 metr'], ['m3', '1 m³']]} /></Field>
-          <Field label="Arrachi haqi"><MoneyInput value={payRate} onValue={setPayRate} cur="UZS" placeholder="0" /></Field>
-        </div>
-        {payRate ? <span class="small">Masalan: 10 dona = <b>{fmtUZS(outputPay({ dona: 10, vol: 10 * pv }, { l: l || 0, sawPay: { unit: payUnit, rate: payRate } }))}</b></span> : <span class="small muted">Bo‘sh qolsa, bu mahsulot uchun arrachiga haq hisoblanmaydi.</span>}
+    <Sheet title={id ? 'Mahsulotni tahrirlash' : isG ? 'Yangi tovar' : 'Yangi mahsulot'} onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} />}>
+      {!id && <Seg value={pk} onChange={setPk} options={[['wood', 'Yog‘och mahsuloti (arradan)'], ['goods', 'Qurilish mollari (tovar)']]} />}
+      <Field label="Kategoriya"><Picker value={cat} onChange={setCat} items={cats.map((c) => ({ id: c, name: c }))} placeholder="Kategoriyani tanlang" addLabel="Yangi kategoriya" onAdd={isBoss(role.value) ? addCat : undefined} /></Field>
+      {isG ? (
+        <>
+          <Field label="Nomi"><input class="inp" value={name} placeholder="Masalan: Sement M400, 50 kg" onInput={(e) => setName((e.target as HTMLInputElement).value)} /></Field>
+          <Field label="O‘lchov birligi" hint="Sotuv, kirim va qoldiq shu birlikda yuritiladi"><Select value={gunit} onChange={(v) => { setGunit(v as GoodsUnit); setMin(null); }} options={GOODS_UNITS.map((u) => [u.id, u.label])} /></Field>
+          <div class="grid2"><Field label="Valyuta"><Seg value={pc} onChange={(c) => { setPc(c); setPrice(null); setCost(null); }} options={CURS} /></Field><Field label={`Sotuv narxi, 1 ${uLabel}`}><MoneyInput value={price} onValue={setPrice} cur={pc} /></Field></div>
+          <Field label={`Kirim narxi, 1 ${uLabel}`} hint="Ixtiyoriy: kirim qilganda o‘zi qo‘yiladi. Foyda haqiqiy kirim narxidan hisoblanadi."><MoneyInput value={cost} onValue={setCost} cur={pc} /></Field>
+          {price !== null && cost ? <div class="small muted">Ustama: {fmtAmt(pc, price - cost)} ({cost ? Math.round(((price - cost) / cost) * 1000) / 10 : 0}%)</div> : null}
+        </>
+      ) : (
+        <>
+          <Field label="Turi"><Seg value={kind} onChange={setKind} options={KINDS.map((k) => [k, k])} /></Field>
+          <div class="grid3"><Field label="Qalinligi"><NumInput value={t} onValue={setT} unit="mm" /></Field><Field label="Eni"><NumInput value={w} onValue={setW} unit="mm" /></Field><Field label="Uzunligi"><NumInput value={l} onValue={setL} unit="mm" /></Field></div>
+          <Field label="Nomi" hint={`Bo‘sh qoldirilsa: ${auto}`}><input class="inp" value={name} placeholder={auto} onInput={(e) => setName((e.target as HTMLInputElement).value)} /></Field>
+          <Field label="Yog‘och turi"><Select value={species} onChange={setSpecies} options={(settings.value.species || []).map((s) => [s, s])} /></Field>
+          {pv > 0 && <div class="panel tint stack" style="gap:2px"><Kv k="1 dona hajmi" v={fmtVol(pv, 4)} /><Kv k="1 m³ da" v={`${fmtScaled(mulDivRound(M3, 100, pv), 2, 2, true)} dona`} /><Kv k="1 dona uzunligi" v={fmtLen(l || 0)} /></div>}
+          <Field label="Narx qaysi birlikda"><Seg value={unit} onChange={setUnit} options={[['m3', '1 m³'], ['dona', '1 dona'], ['metr', '1 metr']]} /></Field>
+          <div class="grid2"><Field label="Valyuta"><Seg value={pc} onChange={(c) => { setPc(c); setPrice(null); }} options={CURS} /></Field><Field label="Sotuv narxi"><MoneyInput value={price} onValue={setPrice} cur={pc} /></Field></div>
+        </>
+      )}
+      <div class="grid2">
+        {!(isG && (gunit === 'kg' || gunit === 'tonna')) && <Field label={`1 ${isG ? uLabel : 'dona'} og‘irligi`} hint="Ixtiyoriy: sotuvda jami og‘irlik chiqadi"><NumInput value={gram} onValue={setGram} scale={3} maxDec={3} unit="kg" /></Field>}
+        <Field label="Kam qolish chegarasi" hint="Qoldiq shundan kam bo‘lsa ogohlantiradi"><NumInput value={min} onValue={setMin} scale={isG ? 3 : 0} maxDec={isG ? dec : 0} unit={isG ? uLabel : 'dona'} /></Field>
       </div>
+      {!isG && (
+        <div class="panel stack" style="gap:8px">
+          <b>Arrachi haqi</b>
+          <span class="small muted">Arrachi shu mahsulotni kiritganda ish haqi o‘zi hisoblanadi. Bir partiyada bir necha arrachi bo‘lsa, teng bo‘linadi.</span>
+          <div class="grid2">
+            <Field label="Nima uchun"><Seg value={payUnit} onChange={setPayUnit} options={[['dona', '1 dona'], ['metr', '1 metr'], ['m3', '1 m³']]} /></Field>
+            <Field label="Arrachi haqi"><MoneyInput value={payRate} onValue={setPayRate} cur="UZS" placeholder="0" /></Field>
+          </div>
+          {payRate ? <span class="small">Masalan: 10 dona = <b>{fmtUZS(outputPay({ dona: 10, vol: 10 * pv }, { l: l || 0, sawPay: { unit: payUnit, rate: payRate } }))}</b></span> : <span class="small muted">Bo‘sh qolsa, bu mahsulot uchun arrachiga haq hisoblanmaydi.</span>}
+        </div>
+      )}
     </Sheet>
   );
 }
@@ -621,6 +659,72 @@ function AttendanceForm() {
 }
 
 /* ---------- Ombor tuzatish ---------- */
+/* ---------- Tovar kirimi: ta’minotchidan sotib olingan mahsulot ---------- */
+interface RLine { key: string; productId: string; qty: number | null; price: number | null }
+function ReceiptForm({ productId }: { productId?: string }) {
+  const prods = activeProducts.value.slice().sort((a, b) => (isGoods(b) ? 1 : 0) - (isGoods(a) ? 1 : 0) || (a.cat || '').localeCompare(b.cat || '') || a.name.localeCompare(b.name));
+  const rr = rate.value;
+  const stock = productStock(db.value);
+  const [supplierId, setSupplierId] = useState('');
+  const [cur, setCur] = useState<Cur>('UZS');
+  const defCost = (pid: string, c: Cur) => { const p = maps.value.products.get(pid); return p?.cost ? convert(p.cost, p.cur, c, rr) : null; };
+  const first = productId || prods.find((p) => isGoods(p))?.id || prods[0]?.id || '';
+  const newLine = (pid = first): RLine => ({ key: Math.random().toString(36).slice(2), productId: pid, qty: null, price: defCost(pid, cur) });
+  const [lines, setLines] = useState<RLine[]>([newLine()]);
+  const [paid, setPaid] = useState<number | null>(null);
+  const [method, setMethod] = useState<PayMethod>('naqd');
+  const [at, setAt] = useState(Date.now());
+  const [note, setNote] = useState('');
+  const [busy, run] = useBusy();
+  const setLine = (k: string, patch: Partial<RLine>) => setLines(lines.map((l) => (l.key === k ? { ...l, ...patch } : l)));
+  // asosiy miqdor: tovarda 1/1000 birlik, yog‘ochda dona; summa = narx × miqdor
+  const calc = lines.map((l) => {
+    const p = maps.value.products.get(l.productId);
+    const base = p && l.qty && l.qty > 0 ? Math.round(l.qty) : 0;
+    const sum = p && base && l.price !== null && l.price >= 0 ? (isGoods(p) ? mulDivRound(l.price, base, 1000) : l.price * base) : 0;
+    return { l, p, base, sum };
+  });
+  const total = calc.reduce((a, c) => a + c.sum, 0);
+  const pd = paid ?? (supplierId ? 0 : total);
+  const ok = calc.filter((c) => c.base > 0);
+  const err = !ok.length ? 'Mahsulot va miqdorni kiriting' : ok.some((c) => c.l.price === null || c.l.price < 0) ? 'Kirim narxini kiriting' : pd < 0 || pd > total ? 'To‘lov jami summadan oshmasin' : !supplierId && pd !== total ? 'Ta’minotchisiz kirimda to‘liq to‘lanadi (qarz yozib bo‘lmaydi)' : !rr ? 'Avval dollar kursini kiriting' : '';
+  const save = () => run(async () => {
+    if (err) throw new Error(err);
+    const items = ok.map((c) => ({ productId: c.l.productId, dona: c.base, price: c.l.price!, sum: c.sum }));
+    await put('receipts', { at, ...(supplierId ? { supplierId } : {}), items, cur, total, rate100: rr, paid: pd, payMethod: method, note: note.trim() });
+    toast(`Kirim saqlandi: ${items.length} xil, ${fmtAmt(cur, total)}`); closeDialog();
+  });
+  const suppliers = live(db.value.suppliers).filter((x) => x.active !== false);
+  if (!prods.length) return <Sheet title="Tovar kirimi" onClose={closeDialog}><div class="empty"><b>Mahsulot yo‘q</b><span>Avval tovarni qo‘shing (nomi, birligi, narxi).</span>{isBoss(role.value) && <button class="btn pri" onClick={() => openDialog('product', { goods: true })}>Tovar qo‘shish</button>}</div></Sheet>;
+  return (
+    <Sheet title="Tovar kirimi" onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} label="Kirimni saqlash" />}>
+      <Field label="Ta’minotchi" hint={supplierId ? 'To‘lanmagan qismi unga qarz bo‘lib yoziladi' : 'Tanlanmasa: to‘liq to‘langan kirim'}><Picker value={supplierId} onChange={(v) => { setSupplierId(v); setPaid(null); }} items={suppliers.map((x) => ({ id: x.id, name: x.name, sub: x.phone }))} placeholder="Nomini yozing" addLabel="Yangi ta’minotchi" onAdd={async (name) => { const d = await put('suppliers', { name, active: true }); setSupplierId(d.id); }} /></Field>
+      <Field label="Valyuta"><Seg value={cur} onChange={(c) => { setCur(c); setLines(lines.map((l) => ({ ...l, price: defCost(l.productId, c) }))); setPaid(null); }} options={CURS} /></Field>
+      {calc.map((c, i) => (
+        <div key={c.l.key} class="panel stack line-ed" style="gap:8px">
+          <div class="row between"><b>{i + 1}-mahsulot</b>{lines.length > 1 && <button class="icon-btn" style="width:36px;height:36px" aria-label="Qatorni o‘chirish" onClick={() => setLines(lines.filter((l) => l.key !== c.l.key))}><Icon name="trash" size={18} /></button>}</div>
+          <Select value={c.l.productId} onChange={(v) => setLine(c.l.key, { productId: v, qty: null, price: defCost(v, cur) })} options={prods.map((p) => [p.id, `${p.name}${p.cat ? ' · ' + p.cat : ''} (qoldiq ${fmtQ(p, stock.get(p.id)?.dona || 0)})`])} />
+          <div class="grid2">
+            <Field label="Miqdor">{isGoods(c.p) ? <NumInput key={c.l.productId} value={c.l.qty} onValue={(v) => setLine(c.l.key, { qty: v })} scale={3} maxDec={decOf(c.p)} unit={unitOf(c.p)} /> : <NumInput key={c.l.productId} value={c.l.qty} onValue={(v) => setLine(c.l.key, { qty: v })} unit="dona" />}</Field>
+            <Field label={`Kirim narxi, 1 ${unitOf(c.p)}`}><MoneyInput value={c.l.price} onValue={(v) => setLine(c.l.key, { price: v })} cur={cur} /></Field>
+          </div>
+          {c.sum > 0 && <div class="small">Summa: <b>{fmtAmt(cur, c.sum)}</b>{c.p && c.p.price ? ` · sotuv narxi ${fmtAmt(c.p.cur, c.p.price)} / ${unitOf(c.p)}` : ''}</div>}
+        </div>
+      ))}
+      <button class="btn" onClick={() => setLines([...lines, newLine(prods.find((p) => !lines.some((l) => l.productId === p.id))?.id || first)])}><Icon name="plus" size={18} />Yana mahsulot</button>
+      <div class="grid2"><Field label="Hozir to‘landi"><MoneyInput value={pd} onValue={setPaid} cur={cur} /></Field><Field label="Usul"><Select value={method} onChange={(v) => setMethod(v as PayMethod)} options={Object.entries(PAY_LABEL) as any} /></Field></div>
+      <When value={at} onChange={setAt} />
+      <Field label="Izoh"><input class="inp" value={note} placeholder="Masalan: faktura raqami" onInput={(e) => setNote((e.target as HTMLInputElement).value)} /></Field>
+      <div class="panel tint stack" style="gap:2px">
+        <Kv k="Jami" v={fmtAmt(cur, total)} />
+        <Kv k="To‘landi" v={fmtAmt(cur, pd)} />
+        {supplierId && total - pd > 0 && <Kv k="Ta’minotchiga qarz" v={fmtAmt(cur, total - pd)} cls="debt" />}
+      </div>
+      {err && ok.length > 0 && <div class="alert">{err}</div>}
+    </Sheet>
+  );
+}
+
 function AdjustForm({ productId }: { productId?: string }) {
   const stock = productStock(db.value);
   const prods = activeProducts.value;
@@ -631,13 +735,13 @@ function AdjustForm({ productId }: { productId?: string }) {
   const [busy, run] = useBusy();
   const delta = s && real !== null ? real - s.dona : 0;
   const err = !s ? 'Mahsulotni tanlang' : real === null || real < 0 ? 'Haqiqiy sonni kiriting' : !delta ? 'Farq yo‘q' : reason.trim().length < 3 ? 'Sababini yozing' : '';
-  const save = () => run(async () => { if (err) throw new Error(err); await put('adjusts', { productId: pid, dona: delta, vol: delta * productPiece(s!.product), reason: reason.trim() }); await logEvent('sanoq', `Ombor tuzatildi: ${s!.product.name} ${delta > 0 ? '+' : ''}${delta} dona`); toast('Qoldiq tuzatildi'); closeDialog(); });
+  const save = () => run(async () => { if (err) throw new Error(err); await put('adjusts', { productId: pid, dona: delta, vol: delta * productPiece(s!.product), reason: reason.trim() }); await logEvent('sanoq', `Ombor tuzatildi: ${s!.product.name} ${delta > 0 ? '+' : ''}${fmtQ(s!.product, delta)}`); toast('Qoldiq tuzatildi'); closeDialog(); });
   return (
     <Sheet title="Qoldiqni sanash" onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} />}>
-      <Field label="Mahsulot"><Select value={pid} onChange={(v) => { setPid(v); setReal(stock.get(v)?.dona ?? null); }} options={prods.map((p) => [p.id, p.name])} /></Field>
-      {s && <Kv k="Hisob bo‘yicha" v={fmtDona(s.dona)} />}
-      <Field label="Haqiqatda sanaldi"><NumInput value={real} onValue={setReal} unit="dona" /></Field>
-      {delta !== 0 && <div class={'alert ' + (delta > 0 ? 'info' : '')}>Farq: {delta > 0 ? '+' : ''}{fmtInt(delta)} dona ({fmtVol(Math.abs(delta) * (s ? productPiece(s.product) : 0), 3)})</div>}
+      <Field label="Mahsulot"><Select value={pid} onChange={(v) => { setPid(v); setReal(stock.get(v)?.dona ?? null); }} options={prods.map((p) => [p.id, p.cat ? `${p.name} · ${p.cat}` : p.name])} /></Field>
+      {s && <Kv k="Hisob bo‘yicha" v={fmtQ(s.product, s.dona)} />}
+      <Field label="Haqiqatda sanaldi">{isGoods(s?.product) ? <NumInput key={pid} value={real} onValue={setReal} scale={3} maxDec={decOf(s!.product)} unit={unitOf(s!.product)} /> : <NumInput key={pid} value={real} onValue={setReal} unit="dona" />}</Field>
+      {delta !== 0 && <div class={'alert ' + (delta > 0 ? 'info' : '')}>Farq: {delta > 0 ? '+' : ''}{fmtQ(s?.product, delta)}{!isGoods(s?.product) ? ` (${fmtVol(Math.abs(delta) * (s ? productPiece(s.product) : 0), 3)})` : ''}</div>}
       <Field label="Sababi"><input class="inp" value={reason} placeholder="Masalan: oy oxiri sanog‘i" onInput={(e) => setReason((e.target as HTMLInputElement).value)} /></Field>
     </Sheet>
   );
@@ -739,6 +843,7 @@ export function DialogHost() {
     case 'employee': return <EmployeeForm key={key} {...p} />;
     case 'salaryPay': return <SalaryPayForm key={key} {...p} />;
     case 'adjust': return <AdjustForm key={key} {...p} />;
+    case 'receipt': return <ReceiptForm key={key} {...p} />;
     case 'user': return <UserForm key={key} {...p} />;
     case 'attendance': return <AttendanceForm key={key} />;
     case 'password': return <PasswordForm key={key} />;

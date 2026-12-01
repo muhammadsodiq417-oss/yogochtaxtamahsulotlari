@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { Shell } from '../ui/shell';
-import { Field, MoneyInput, Seg, Select, Stepper, Picker, Empty, useMore, toast, ask, Kv } from '../ui/kit';
+import { Field, MoneyInput, Seg, Select, Stepper, Picker, Empty, useMore, toast, ask, Kv, NumInput } from '../ui/kit';
 import { Icon } from '../ui/icons';
 import { db, put, voidDoc } from '../data/store';
 import { role, logEvent } from '../data/auth';
@@ -11,6 +11,7 @@ import { fmtAmt, fmtVol, convert, sum, type Cur } from '../lib/num';
 import { fmtDateTime, fmtRel } from '../lib/dates';
 import { PAY_LABEL, type PayMethod, type ReturnItem } from '../data/types';
 import { go, back, route } from '../ui/router';
+import { isGoods, unitOf, decOf, fmtQ } from '../lib/units';
 
 export function ReturnsPage() {
   const sub = route.value.parts[1];
@@ -34,7 +35,7 @@ function ReturnList() {
       <div class="list">{shown.map((x) => (
         <div key={x.id} class={'li' + (x.void ? ' void' : '')} style="cursor:default">
           <span class="t">{x.clientId ? maps.value.clients.get(x.clientId)?.name : 'Oddiy xaridor'}</span><span class="v">{fmtAmt(x.cur, x.total)}</span>
-          <span class="s">{fmtRel(x.at)}: {x.items.map((i) => `${maps.value.products.get(i.productId)?.name} ${i.dona} dona`).join('; ')}{x.refund ? `, pul qaytarildi ${fmtAmt(x.cur, x.refund)}` : ''}</span>
+          <span class="s">{fmtRel(x.at)}: {x.items.map((i) => { const p = maps.value.products.get(i.productId); return `${p?.name} ${fmtQ(p, i.dona)}`; }).join('; ')}{x.refund ? `, pul qaytarildi ${fmtAmt(x.cur, x.refund)}` : ''}</span>
           <span class="vs">{x.void ? 'bekor' : isBoss(r) ? <button class="btn sm ghost danger" onClick={() => voidIt(x.id)}>Bekor</button> : ''}</span>
         </div>
       ))}</div>
@@ -54,6 +55,7 @@ function ReturnNew({ saleId }: { saleId?: string }) {
   const [qty, setQty] = useState<Record<string, number>>({});
   const [pid, setPid] = useState(prods[0]?.id || '');
   const [dona, setDona] = useState(0);
+  const [gq, setGq] = useState<number | null>(null);   // tovar: miqdor 1/1000 birlikda
   const [price, setPrice] = useState<number | null>(null);
   const [refund, setRefund] = useState<number | null>(null);
   const [method, setMethod] = useState<PayMethod>('naqd');
@@ -69,7 +71,8 @@ function ReturnNew({ saleId }: { saleId?: string }) {
   } else {
     const p = maps.value.products.get(pid);
     const eff = price ?? (p ? convert(p.price, p.cur, cur, rate.value) : null);
-    if (p && dona > 0 && eff !== null && eff >= 0) { const q = qtyFrom(p, 'dona', dona); items = [{ productId: pid, dona, vol: q.vol, len: q.len, unit: p.unit, price: eff, sum: lineSum(p.unit, eff, q) }]; }
+    const base = isGoods(p) ? Math.round(gq || 0) : dona;
+    if (p && base > 0 && eff !== null && eff >= 0) { const q = isGoods(p) ? { dona: base, vol: 0, len: 0 } : qtyFrom(p, 'dona', dona); items = [{ productId: pid, dona: base, vol: q.vol, len: q.len, unit: p.unit, price: eff, sum: lineSum(p.unit, eff, q) }]; }
   }
   const total = sum(items.map((i) => i.sum));
   const ref = refund ?? (clientId ? 0 : total);
@@ -92,9 +95,13 @@ function ReturnNew({ saleId }: { saleId?: string }) {
               <Kv k="Mijoz" v={sale.clientId ? maps.value.clients.get(sale.clientId)?.name : sale.clientName || 'Oddiy xaridor'} />
               {saleItems.length ? saleItems.map((it) => (
                 <div key={it.productId} class="panel stack" style="gap:8px">
-                  <div class="row between"><b>{maps.value.products.get(it.productId)?.name}</b><span class="small muted">qaytarish mumkin: {it.max} dona</span></div>
-                  <Stepper value={qty[it.productId] || 0} onValue={(v) => setQty({ ...qty, [it.productId]: Math.min(v, it.max) })} />
-                  <span class="small muted">Narx: {fmtAmt(sale.cur, it.price)} / {it.unit === 'm3' ? 'm³' : it.unit}</span>
+                  {(() => { const p = maps.value.products.get(it.productId); return (<>
+                  <div class="row between"><b>{p?.name}</b><span class="small muted">qaytarish mumkin: {fmtQ(p, it.max)}</span></div>
+                  {isGoods(p)
+                    ? <NumInput value={qty[it.productId] ?? null} onValue={(v) => setQty({ ...qty, [it.productId]: Math.min(Math.round(v || 0), it.max) })} scale={3} maxDec={decOf(p)} unit={unitOf(p)} />
+                    : <Stepper value={qty[it.productId] || 0} onValue={(v) => setQty({ ...qty, [it.productId]: Math.min(v, it.max) })} />}
+                  <span class="small muted">Narx: {fmtAmt(sale.cur, it.price)} / {it.unit === 'q' ? unitOf(p) : it.unit === 'm3' ? 'm³' : it.unit}</span>
+                  </>); })()}
                 </div>
               )) : <Empty title="Bu sotuvdagi hamma mahsulot qaytarilgan" />}
             </>
@@ -103,8 +110,10 @@ function ReturnNew({ saleId }: { saleId?: string }) {
               <Field label="Mijoz (ixtiyoriy)"><Picker value={clientId} onChange={setClientId} items={live(db.value.clients).map((c) => ({ id: c.id, name: c.name, sub: c.phone }))} placeholder="Mijoz ismi" /></Field>
               <Field label="Valyuta"><Seg value={cur} onChange={(c) => { setCur(c); setPrice(null); setRefund(null); }} options={[['UZS', 'so‘m'], ['USD', '$']]} /></Field>
               <Field label="Mahsulot"><Select value={pid} onChange={(v) => { setPid(v); setPrice(null); }} options={prods.map((p) => [p.id, p.name])} /></Field>
-              <Field label="Soni"><Stepper value={dona} onValue={setDona} /></Field>
-              {(() => { const p = maps.value.products.get(pid); return p ? <Field label={`Narx, 1 ${p.unit === 'm3' ? 'm³' : p.unit}`} hint={`Ro‘yxatda: ${fmtAmt(p.cur, p.price)}`}><MoneyInput value={price ?? convert(p.price, p.cur, cur, rate.value)} onValue={setPrice} cur={cur} /></Field> : null; })()}
+              {isGoods(maps.value.products.get(pid))
+                ? <Field label="Miqdor"><NumInput value={gq} onValue={setGq} scale={3} maxDec={decOf(maps.value.products.get(pid))} unit={unitOf(maps.value.products.get(pid))} /></Field>
+                : <Field label="Soni"><Stepper value={dona} onValue={setDona} /></Field>}
+              {(() => { const p = maps.value.products.get(pid); return p ? <Field label={`Narx, 1 ${isGoods(p) ? unitOf(p) : p.unit === 'm3' ? 'm³' : p.unit}`} hint={`Ro‘yxatda: ${fmtAmt(p.cur, p.price)}`}><MoneyInput value={price ?? convert(p.price, p.cur, cur, rate.value)} onValue={setPrice} cur={cur} /></Field> : null; })()}
             </>
           )}
         </section>
@@ -113,7 +122,7 @@ function ReturnNew({ saleId }: { saleId?: string }) {
           <Field label="Qanday qaytarildi"><Select value={method} onChange={(v) => setMethod(v as PayMethod)} options={Object.entries(PAY_LABEL) as any} /></Field>
           <Field label="Sababi yoki izoh"><input class="inp" value={note} onInput={(e) => setNote((e.target as HTMLInputElement).value)} /></Field>
           <div class="panel tint stack" style="gap:2px">
-            {items.map((i) => <Kv key={i.productId} k={`${maps.value.products.get(i.productId)?.name}: ${i.dona} dona, ${fmtVol(i.vol, 3)}`} v={fmtAmt(cur, i.sum)} />)}
+            {items.map((i) => { const p = maps.value.products.get(i.productId); return <Kv key={i.productId} k={`${p?.name}: ${isGoods(p) ? fmtQ(p, i.dona) : `${i.dona} dona, ${fmtVol(i.vol, 3)}`}`} v={fmtAmt(cur, i.sum)} />; })}
             <Kv k="Jami qaytarish" v={fmtAmt(cur, total)} />
             {clientId && <Kv k="Qarzdan ayiriladi" v={fmtAmt(cur, total - ref)} />}
           </div>
