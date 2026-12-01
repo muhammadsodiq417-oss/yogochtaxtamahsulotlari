@@ -12,12 +12,13 @@ let body = '';
 for (const c of COLS) {
   if (SPECIAL.includes(c)) continue;
   const mutable = MUTABLE.includes(c);
+  const isSettings = c === 'settings';
   body += `
     match /${c}/{id} {
       allow read: if hasRole(${list(READ[c])});
       allow create: if hasRole(${list(WRITE[c])}) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (${mutable ? `hasRole(${list(WRITE[c])})` : `hasRole(['egasi', 'menejer']) && onlyVoid()`});
-      allow delete: if false;
+      allow update: if devOk() && stampedUpdate(id) && (${mutable ? `hasRole(${list(WRITE[c])})` : `hasRole(['egasi', 'menejer']) && onlyVoid()`})${isSettings ? ' && resetGuard()' : ''};
+      allow delete: if ${isSettings ? 'false' : 'testDelete()'};
     }`;
 }
 
@@ -40,6 +41,14 @@ service cloud.firestore {
     function stampedUpdate(id) {
       return request.resource.data.id == id && request.resource.data.id == resource.data.id && request.resource.data.by == resource.data.by
         && request.resource.data.sv == request.time && request.resource.data.v is number;
+    }
+    // Sinov rejimi: egasi "tozalash" vaqtidan (resetAt) oldin yaratilgan yozuvlarnigina o‘chira oladi.
+    // Haqiqiy ish boshlangach (liveAt) resetAt va liveAt o‘zgarmaydi — keyin hech narsa o‘chirilmaydi.
+    function resetAt() { return get(/databases/$(database)/documents/settings/main).data.get('resetAt', 0); }
+    function testDelete() { return hasRole(['egasi']) && resource.data.get('ct', 0) < resetAt(); }
+    function resetGuard() {
+      return (request.resource.data.get('resetAt', 0) == resource.data.get('resetAt', 0) && request.resource.data.get('liveAt', 0) == resource.data.get('liveAt', 0))
+        || (hasRole(['egasi']) && resource.data.get('liveAt', 0) == 0);
     }
     // Moliyaviy yozuv o‘zgartirilmaydi: faqat sabab bilan bekor qilinadi
     function onlyVoid() {

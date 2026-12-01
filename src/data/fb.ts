@@ -5,7 +5,7 @@ import {
   createUserWithEmailAndPassword, signOut, updatePassword, reauthenticateWithCredential, EmailAuthProvider, getAuth, type Auth, type User
 } from 'firebase/auth';
 import {
-  initializeFirestore, memoryLocalCache, collection, doc, setDoc, getDoc, onSnapshot, query, where, orderBy, Timestamp,
+  initializeFirestore, memoryLocalCache, collection, doc, setDoc, getDoc, getDocs, deleteDoc, onSnapshot, query, where, orderBy, Timestamp,
   serverTimestamp, runTransaction, type Firestore, type Unsubscribe
 } from 'firebase/firestore';
 import type { FbConfig } from './config';
@@ -66,6 +66,25 @@ export async function ownerExists(): Promise<boolean | null> {
 export async function pushDoc(col: string, data: any) {
   const clean = JSON.parse(JSON.stringify(data));
   await setDoc(doc(fs, col, data.id), { ...clean, sv: serverTimestamp() });
+}
+
+/** Serverdagi "field < before" bo‘lgan yozuvlar (sinov tozalash uchun) */
+export async function oldIds(col: string, field: 'ct' | 'at', before: number): Promise<string[]> {
+  const snap = await getDocs(query(collection(fs, col), where(field, '<', before)));
+  return snap.docs.map((d) => d.id);
+}
+/** Sinov yozuvlarini serverdan o‘chirish (faqat egasi, faqat tozalash vaqtidan oldingilari — server qoidasi tekshiradi) */
+export async function deleteDocs(items: { col: string; id: string }[], onProgress?: (done: number) => void): Promise<{ ok: number; fail: number }> {
+  let ok = 0, fail = 0, i = 0;
+  const worker = async () => {
+    while (i < items.length) {
+      const it = items[i++];
+      try { await deleteDoc(doc(fs, it.col, it.id)); ok++; } catch { fail++; }
+      onProgress?.(ok + fail);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(8, items.length) }, worker));
+  return { ok, fail };
 }
 
 export function listen(col: string, sinceMs: number, onDocs: (docs: any[], maxSv: number) => void, onErr: (e: any) => void): Unsubscribe {

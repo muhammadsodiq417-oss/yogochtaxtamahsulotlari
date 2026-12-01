@@ -112,25 +112,60 @@ export function Select({ value, onChange, options, id, placeholder }: { value: s
 }
 
 /** Qidiruvli tanlash (mijoz, ta'minotchi) */
+/** Telefonda ishonchli bosish: barmoq ko‘tarilganda (surilmagan bo‘lsa) darhol ishlaydi, brauzerning
+    kechikkan "click"iga bog‘liq emas (iPhone’da ichki ro‘yxatda click ba’zan kelmaydi). Sichqonchada — oddiy click. */
+export function useTap() {
+  const st = useRef({ x: 0, y: 0, moved: false, active: false });
+  return (fn: () => void) => ({
+    onTouchStart: (e: TouchEvent) => { const t = e.touches[0]; st.current = { x: t.clientX, y: t.clientY, moved: false, active: true }; },
+    onTouchMove: (e: TouchEvent) => { const t = e.touches[0]; const s0 = st.current; if (Math.abs(t.clientX - s0.x) > 10 || Math.abs(t.clientY - s0.y) > 10) s0.moved = true; },
+    onTouchCancel: () => { st.current.active = false; },
+    onTouchEnd: (e: TouchEvent) => {
+      const s0 = st.current;
+      if (!s0.active || s0.moved) { s0.active = false; return; }
+      s0.active = false;
+      e.preventDefault();   // keyingi "click" va uning ostidagi elementga tushishi bo‘lmaydi
+      fn();
+    },
+    onClick: fn,
+  });
+}
+
 export function Picker({ value, onChange, items, placeholder, onAdd, addLabel }: { value: string; onChange: (id: string) => void; items: { id: string; name: string; sub?: string }[]; placeholder: string; onAdd?: (name: string) => void; addLabel?: string }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
+  const tap = useTap();
+  const inp = useRef<HTMLInputElement>(null);
+  // Kompyuterda ochilganda qidiruvga kursor qo‘yiladi; telefonda klaviatura o‘zi ochilmaydi (ro‘yxatdan tanlash qulay)
+  useEffect(() => { try { if (open && window.matchMedia?.('(hover: hover)').matches) inp.current?.focus(); } catch { /* */ } }, [open]);
   const cur = items.find((x) => x.id === value);
   const ql = q.trim().toLowerCase();
-  const list = items.filter((x) => !ql || x.name.toLowerCase().includes(ql) || (x.sub || '').toLowerCase().includes(ql)).slice(0, 30);
+  const found = items.filter((x) => !ql || x.name.toLowerCase().includes(ql) || (x.sub || '').toLowerCase().includes(ql));
+  const list = found.slice(0, ql ? 30 : 15);
+  const done = () => { setOpen(false); setQ(''); try { (document.activeElement as HTMLElement | null)?.blur?.(); } catch { /* */ } };
+  const choose = (id: string) => { onChange(id); done(); };
   if (!open && cur) return (
-    <button type="button" class="inp" style="display:flex;align-items:center;justify-content:space-between;text-align:left;cursor:pointer" onClick={() => setOpen(true)}>
+    <button type="button" class="inp" style="display:flex;align-items:center;justify-content:space-between;text-align:left;cursor:pointer" {...tap(() => setOpen(true))}>
       <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{cur.name}{cur.sub ? <span class="muted small"> {cur.sub}</span> : null}</span><Icon name="chevD" size={18} />
     </button>
   );
   return (
     <div class="stack" style="gap:6px">
-      <input class="inp" placeholder={placeholder} value={q} autoFocus={open} onFocus={() => setOpen(true)} onInput={(e) => { setQ((e.target as HTMLInputElement).value); setOpen(true); }} />
+      <div class="row" style="gap:6px;flex-wrap:nowrap">
+        <input ref={inp} class="inp grow" style="min-width:0" placeholder={placeholder} value={q} onFocus={() => setOpen(true)} onInput={(e) => { setQ((e.target as HTMLInputElement).value); setOpen(true); }} />
+        {open && cur && <button type="button" class="btn" aria-label="Yopish" {...tap(done)}><Icon name="close" size={18} /></button>}
+      </div>
       {open && (
-        <div class="panel" style="padding:4px 8px;max-height:260px;overflow-y:auto">
-          {list.map((x) => <button type="button" key={x.id} class="li" style="grid-template-columns:1fr" onClick={() => { onChange(x.id); setOpen(false); setQ(''); }}><span class="t">{x.name}</span>{x.sub && <span class="s">{x.sub}</span>}</button>)}
+        <div class="panel pick-list" role="listbox" style="padding:2px 8px">
+          {list.map((x) => (
+            <button type="button" key={x.id} role="option" aria-selected={x.id === value} class={'li' + (x.id === value ? ' on' : '')} style="grid-template-columns:1fr" {...tap(() => choose(x.id))}>
+              <span class="t">{x.id === value ? '✓ ' : ''}{x.name}</span>{x.sub && <span class="s">{x.sub}</span>}
+            </button>
+          ))}
+          {found.length > list.length && <div class="muted small" style="padding:8px 2px">Yana {found.length - list.length} ta — nomini yozib qidiring</div>}
           {!list.length && !onAdd && <div class="muted small" style="padding:10px">Topilmadi</div>}
-          {onAdd && ql && !items.some((x) => x.name.toLowerCase() === ql) && <button type="button" class="li" style="grid-template-columns:1fr;color:var(--blue-ink)" onClick={() => { onAdd(q.trim()); setOpen(false); setQ(''); }}><span class="t">+ {addLabel || 'Qo‘shish'}: “{q.trim()}”</span></button>}
+          {onAdd && ql && !items.some((x) => x.name.toLowerCase() === ql) && <button type="button" class="li" style="grid-template-columns:1fr;color:var(--blue-ink)" {...tap(() => { onAdd(q.trim()); done(); })}><span class="t">+ {addLabel || 'Qo‘shish'}: “{q.trim()}”</span></button>}
+          {onAdd && !ql && <div class="muted small" style="padding:8px 2px">Yangisini qo‘shish uchun nomini yozing</div>}
         </div>
       )}
     </div>

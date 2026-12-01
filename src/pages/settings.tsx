@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useState, useEffect } from 'preact/hooks';
 import { Shell } from '../ui/shell';
 import { Field, NumInput, MoneyInput, Seg, Empty, Kv, toast, ask } from '../ui/kit';
 import { Icon } from '../ui/icons';
@@ -16,9 +16,10 @@ import { DEFAULT_RAW, cleanRawName } from '../lib/words';
 import { DEFAULT_REPORT_TIME, askNotify } from '../ui/daily';
 import { getFbConfig, parseFbConfig, setRuntimeConfig, BUILD_FB_CONFIG } from '../data/config';
 import { raw, Raw } from '../lib/words';
-import { go } from '../ui/router';
+import { go, route } from '../ui/router';
+import { RESET_ALWAYS, RESET_OPTIONAL, RESET_LABEL, countReset, doReset } from '../data/reset';
 
-type Tab = 'general' | 'catalog' | 'users' | 'money' | 'server';
+type Tab = 'general' | 'catalog' | 'users' | 'money' | 'server' | 'test';
 
 /** Logotipni 256 px gacha kichraytirib data URL qilish */
 async function shrinkImage(file: File): Promise<string> {
@@ -104,6 +105,70 @@ function ReportTime() {
         <button class="btn" disabled={v === cur} onClick={save}>Vaqtni saqlash</button>
       </div>
       {perm !== 'granted' ? <button class="btn ghost" style="align-self:flex-start" onClick={async () => { await askNotify(); setPerm(Notification.permission); }}><Icon name="bell" size={18} />Telefon bildirishnomasini yoqish</button> : <span class="small">Bildirishnoma yoqilgan: ilova orqa fonda ochiq tursa ham xabar chiqadi.</span>}
+    </section>
+  );
+}
+
+/** Sinov rejimi: sinov ma’lumotlarini tozalash va haqiqiy ishni boshlash (faqat egasi) */
+function TestMode() {
+  const s = settings.value;
+  const live = (s.liveAt || 0) > 0;
+  const [keys, setKeys] = useState<string[]>(RESET_OPTIONAL.filter((o) => o.def).map((o) => o.key));
+  const [busy, setBusy] = useState('');
+  const cols = [...RESET_ALWAYS, ...RESET_OPTIONAL.filter((o) => keys.includes(o.key)).flatMap((o) => o.cols)];
+  const counts = countReset(cols).filter((x) => RESET_LABEL[x.col]);
+  const total = counts.reduce((a, x) => a + x.n, 0);
+  const run = async (goLive: boolean) => {
+    const keepTxt = RESET_OPTIONAL.filter((o) => !keys.includes(o.key)).map((o) => o.label.toLowerCase()).join(', ');
+    const text = `${goLive ? 'Sinov ma’lumotlari o‘chiriladi va ilova haqiqiy ishga o‘tadi. Bu qaytarilmaydi: shundan keyin hech qanday yozuvni o‘chirib bo‘lmaydi.' : 'Sinov ma’lumotlari hamma qurilmadan va serverdan o‘chiriladi. Sinov rejimi davom etadi.'} O‘chiriladi: ${total} ta yozuv (hamma amallar, jurnal, kurs tarixi${keys.length ? ', ' + RESET_OPTIONAL.filter((o) => keys.includes(o.key)).map((o) => o.label.toLowerCase()).join(', ') : ''}).${keepTxt ? ` Saqlanadi: ${keepTxt}, foydalanuvchilar, sozlamalar.` : ' Saqlanadi: foydalanuvchilar va sozlamalar.'}`;
+    const ok = await ask(goLive
+      ? { title: 'Haqiqiy ishni boshlash', text, input: 'Tasdiqlash uchun BOSHLASH deb yozing', placeholder: 'BOSHLASH', ok: 'Haqiqiy ishni boshlash', danger: true }
+      : { title: 'Sinov ma’lumotlarini tozalash', text, ok: 'Tozalash', danger: true });
+    if (!ok) return;
+    if (goLive && ok.toUpperCase() !== 'BOSHLASH') { toast('Tasdiqlash so‘zi noto‘g‘ri: BOSHLASH deb yozing', true); return; }
+    try {
+      setBusy('Boshlanmoqda…');
+      const r = await doReset({ keys, live: goLive }, setBusy);
+      toast(goLive ? `Haqiqiy ish boshlandi. ${r.local} ta sinov yozuvi o‘chirildi` : `Tozalandi: ${r.local} ta yozuv${r.fail ? `. Serverda ${r.fail} tasi qoldi — ilova keyinroq o‘zi o‘chiradi` : ''}`);
+    } catch (e: any) { toast(e?.message || 'Xato', true); } finally { setBusy(''); }
+  };
+  if (live) return (
+    <section class="panel stack">
+      <h2 style="font-size:17px">Haqiqiy ish</h2>
+      <div class="alert info">Haqiqiy ish {fmtDateTime(s.liveAt!)} dan boshlangan. Sinov rejimi o‘chirilgan: yozuvlar endi o‘chirilmaydi, faqat sabab bilan bekor qilinadi.</div>
+    </section>
+  );
+  return (
+    <section class="stack">
+      <div class="panel stack" style="gap:10px">
+        <h2 style="font-size:17px">Sinov rejimi yoqilgan</h2>
+        <p style="margin:0;line-height:1.5">Ilova hozir sinov rejimida: hamma qurilmada “SINOV REJIMI” yozuvi chiqadi. Sotuv, yuk, arra, kirim, to‘lovlarni bemalol sinab ko‘ring — hodimlar ham o‘z telefonidan sinashi mumkin.</p>
+        <p style="margin:0;line-height:1.5">Haqiqiy ishga tayyor bo‘lganda <b>“Haqiqiy ishni boshlash”</b>ni bosing: sinov ma’lumotlari hamma qurilmadan va serverdan o‘chadi, keyin ilova haqiqiy rejimda ishlaydi.</p>
+        {s.resetAt ? <span class="small muted">Oxirgi tozalash: {fmtDateTime(s.resetAt)}</span> : null}
+      </div>
+      <div class="panel stack" style="gap:8px">
+        <b>Nimalar o‘chiriladi</b>
+        <span class="small muted">Har doim: sotuv, qaytarish, yuk, arra partiyalari, tayyor mahsulot, tovar kirimi, to‘lovlar, harajat, ish haqi, davomat, sanoq, kassa, buyruqlar, audit, jurnal, kurs tarixi (joriy kurs qayta yoziladi). Kassa boshlang‘ich qoldig‘i ham nolga tushadi.</span>
+        <b style="margin-top:4px">Tanlang: o‘chirilsinmi yoki saqlansinmi</b>
+        {RESET_OPTIONAL.map((o) => {
+          const on = keys.includes(o.key);
+          const n = countReset(o.cols).reduce((a, x) => a + x.n, 0);
+          return (
+            <label key={o.key} class="check" style="justify-content:space-between">
+              <span class="row" style="gap:10px"><input type="checkbox" checked={on} onChange={() => setKeys(on ? keys.filter((k) => k !== o.key) : [...keys, o.key])} />{o.label} <span class="muted small">({n} ta)</span></span>
+              <span class={'chip ' + (on ? 'debt' : 'ok')} style="height:24px">{on ? 'o‘chiriladi' : 'saqlanadi'}</span>
+            </label>
+          );
+        })}
+        <span class="small muted">Foydalanuvchilar (loginlar), qurilmalar va sozlamalar har doim saqlanadi.</span>
+        {counts.length > 0 && <div class="small">Jami o‘chiriladi: <b>{total} ta yozuv</b> — {counts.map((x) => `${RESET_LABEL[x.col]} ${x.n}`).join(', ')}</div>}
+      </div>
+      {busy ? <div class="alert info" role="status">{busy}</div> : (
+        <div class="row" style="gap:8px">
+          <button class="btn" onClick={() => run(false)}><Icon name="trash" size={18} />Sinov ma’lumotlarini tozalash</button>
+          <button class="btn danger" onClick={() => run(true)}><Icon name="check" size={18} />Haqiqiy ishni boshlash</button>
+        </div>
+      )}
     </section>
   );
 }
@@ -254,8 +319,11 @@ function Server() {
 export function SettingsPage() {
   const r = role.value;
   const boss = isBoss(r);
-  const [tab, setTab] = useState<Tab>('general');
-  const tabs: [Tab, string][] = boss ? [['general', 'Umumiy'], ['catalog', 'Stanok va andoza'], ['users', 'Foydalanuvchilar'], ['money', 'Kassa va soliq'], ['server', 'Server']] : [['general', 'Umumiy']];
+  const egasi = r === 'egasi';
+  const [tab, setTab] = useState<Tab>(route.value.q.tab === 'test' && egasi ? 'test' : 'general');
+  const qtab = route.value.q.tab;
+  useEffect(() => { if (qtab === 'test' && egasi) setTab('test'); }, [qtab, egasi]);
+  const tabs: [Tab, string][] = boss ? [['general', 'Umumiy'], ['catalog', 'Stanok va andoza'], ['users', 'Foydalanuvchilar'], ['money', 'Kassa va soliq'], ['server', 'Server'], ...(egasi ? [['test', 'Sinov rejimi'] as [Tab, string]] : [])] : [['general', 'Umumiy']];
   return (
     <Shell title="Sozlamalar">
       {tabs.length > 1 && <Seg value={tab} onChange={setTab} options={tabs} />}
@@ -281,6 +349,7 @@ export function SettingsPage() {
         </>
       )}
       {tab === 'catalog' && boss && <Catalog />}
+      {tab === 'test' && egasi && <TestMode />}
       {tab === 'users' && boss && <Users />}
       {tab === 'money' && boss && <Money />}
       {tab === 'server' && boss && <Server />}

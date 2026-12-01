@@ -36,6 +36,7 @@ import { SupplyPage } from './pages/supply';
 import { startAutoAudit } from './data/auditRunner';
 import { autoBackup, loadBackupInfo } from './data/backup';
 import { startReportReminder } from './ui/daily';
+import { startResetWatch, resumeServerCleanup } from './data/reset';
 
 applyTheme();
 
@@ -76,6 +77,8 @@ function App() {
   useEffect(() => {
     if (ph === 'app' && !started) {
       started = true;
+      startResetWatch();
+      if (role.value === 'egasi') setTimeout(() => { void resumeServerCleanup(); }, 8000);
       if (isBoss(role.value)) { void autoBackup().catch(() => {}); void startAutoAudit(); startReportReminder(); }
       void loadBackupInfo();
     }

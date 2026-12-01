@@ -124,7 +124,7 @@ export function Shell({ title, sub, children, actions, flush }: { title: string;
           <RateChip />
           {s && <button class="avatar mob" onClick={() => setMenu(true)} aria-label="Foydalanuvchi menyusi">{initials(s.name)}</button>}
         </header>
-        <main class={'content' + (flush ? ' flush' : '')}>{isBoss(r) && cur !== 'audit' && !flush && <AuditBanner />}{children}</main>
+        <main class={'content' + (flush ? ' flush' : '')}><TestBanner />{isBoss(r) && cur !== 'audit' && !flush && <AuditBanner />}{children}</main>
       </div>
       <nav class="bnav" aria-label="Asosiy menyu">
         {mobNav.map((i) => <a key={i.path} href={'#/' + i.path} class={cur === i.path ? 'on' : ''}><Icon name={i.icon} size={22} stroke={cur === i.path ? 2.2 : 1.8} />{i.label}</a>)}
@@ -157,3 +157,16 @@ export function MenuPage() {
 }
 
 export const navGo = go;
+
+/** Sinov rejimi: haqiqiy ish boshlanmaguncha hamma sahifada ko‘rinadi */
+export function TestBanner() {
+  if ((settings.value.liveAt || 0) > 0) return null;
+  const egasi = role.value === 'egasi';
+  return (
+    <div class="test-banner no-print" role="note">
+      <b>SINOV REJIMI</b>
+      <span class="grow">Bemalol sinab ko‘ring. Haqiqiy ish boshlanganda bu ma’lumotlar o‘chiriladi.</span>
+      {egasi && <a href="#/settings?tab=test" class="btn sm">Boshqarish</a>}
+    </div>
+  );
+}

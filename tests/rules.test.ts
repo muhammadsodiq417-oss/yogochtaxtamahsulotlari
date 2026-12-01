@@ -95,4 +95,29 @@ describe.runIf(process.env.RULES)('Firestore qoidalari', () => {
     await assertFails(setDoc(doc(as('seller1'), 'rates/r1'), { ...base('r1', 'seller1'), rate100: 1 }));
     await assertSucceeds(setDoc(doc(as('owner1'), 'rates/r1'), { ...base('r1', 'owner1'), rate100: 1279000 }));
   });
+  it('sinov rejimi: faqat egasi, faqat tozalash vaqtidan oldingi yozuvni o‘chiradi; haqiqiy ishdan keyin o‘zgarmaydi', async () => {
+    const T = now + 1000;
+    await env.withSecurityRulesDisabled(async (c) => {
+      const db = c.firestore();
+      await setDoc(doc(db, 'settings/main'), { id: 'main', at: now, v: now, by: 'owner1', dev: 'd1', brandName: 'X', resetAt: T });
+      await setDoc(doc(db, 'users/man1'), { id: 'man1', name: 'm', login: 'm', role: 'menejer', active: true, at: now, v: now, by: 'owner1', dev: 'd1' });
+      await setDoc(doc(db, 'devices/man1_d1'), { id: 'man1_d1', uid: 'man1', devId: 'd1', ok: true, at: now, v: now, by: 'man1', dev: 'd1' });
+      await setDoc(doc(db, 'sales/old'), { id: 'old', at: now, v: now, ct: T - 1, by: 'seller1', dev: 'd1', total: 1 });
+      await setDoc(doc(db, 'sales/new'), { id: 'new', at: now, v: now, ct: T + 1, by: 'seller1', dev: 'd1', total: 1 });
+    });
+    await assertFails(deleteDoc(doc(as('seller1'), 'sales/old')));      // sotuvchi o‘chira olmaydi
+    await assertFails(deleteDoc(doc(as('man1'), 'sales/old')));         // menejer ham
+    await assertFails(deleteDoc(doc(as('owner1'), 'sales/new')));       // tozalashdan keyingi yozuv o‘chirilmaydi
+    await assertSucceeds(deleteDoc(doc(as('owner1'), 'sales/old')));    // sinov yozuvi — o‘chiriladi
+    await assertFails(deleteDoc(doc(as('owner1'), 'settings/main')));
+    // menejer tozalash va haqiqiy ish vaqtini o‘zgartira olmaydi
+    await assertSucceeds(updateDoc(doc(as('man1'), 'settings/main'), { brandName: 'Z', v: now + 1, dev: 'd1', sv: serverTimestamp() }));   // oddiy sozlamani o‘zgartira oladi
+    await assertFails(updateDoc(doc(as('man1'), 'settings/main'), { resetAt: T + 5, v: now + 1, dev: 'd1', sv: serverTimestamp() }));
+    // egasi haqiqiy ishni boshlaydi
+    await assertSucceeds(updateDoc(doc(as('owner1'), 'settings/main'), { resetAt: T + 5, liveAt: T + 5, v: now + 2, dev: 'd1', sv: serverTimestamp() }));
+    // shundan keyin egasi ham orqaga qaytara olmaydi
+    await assertFails(updateDoc(doc(as('owner1'), 'settings/main'), { resetAt: T + 99, v: now + 3, dev: 'd1', sv: serverTimestamp() }));
+    await assertFails(updateDoc(doc(as('owner1'), 'settings/main'), { liveAt: 0, v: now + 3, dev: 'd1', sv: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(as('owner1'), 'settings/main'), { brandName: 'Y', v: now + 4, dev: 'd1', sv: serverTimestamp() }));
+  });
 });

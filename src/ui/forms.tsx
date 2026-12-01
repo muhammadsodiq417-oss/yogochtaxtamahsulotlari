@@ -550,6 +550,7 @@ function ProductForm({ id, goods, onSaved }: { id?: string; goods?: boolean; onS
         {!(isG && (gunit === 'kg' || gunit === 'tonna')) && <Field label={`1 ${isG ? uLabel : 'dona'} og‘irligi`} hint="Ixtiyoriy: sotuvda jami og‘irlik chiqadi"><NumInput value={gram} onValue={setGram} scale={3} maxDec={3} unit="kg" /></Field>}
         <Field label="Kam qolish chegarasi" hint="Qoldiq shundan kam bo‘lsa ogohlantiradi"><NumInput value={min} onValue={setMin} scale={isG ? 3 : 0} maxDec={isG ? dec : 0} unit={isG ? uLabel : 'dona'} /></Field>
       </div>
+      {err && <div class="small muted" role="status">Saqlash uchun: {err.charAt(0).toLowerCase() + err.slice(1)}</div>}
       {!isG && (
         <div class="panel stack" style="gap:8px">
           <b>Arrachi haqi</b>

@@ -27,7 +27,10 @@ export interface Settings extends Base {
   species: string[];
   categories?: string[];   // mahsulot kategoriyalari
   rawName?: string;
-  reportTime?: string;     // kunlik hisobot eslatmasi, "20:00"        // xom ashyo nomi: "yog‘och" (standart), "g‘o‘la", "brus"…
+  reportTime?: string;
+  resetAt?: number;        // sinov tozalangan vaqt: undan oldin yaratilgan (resetCols) yozuvlar o‘chirilgan
+  resetCols?: string[];
+  liveAt?: number;         // haqiqiy ish boshlangan vaqt (shundan keyin sinov rejimi yo‘q)     // kunlik hisobot eslatmasi, "20:00"        // xom ashyo nomi: "yog‘och" (standart), "g‘o‘la", "brus"…
   expenseCats: string[];
   lockMinutes: number;
   defaultCur: Cur;

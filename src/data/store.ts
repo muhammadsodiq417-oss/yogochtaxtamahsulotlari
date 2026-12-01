@@ -116,7 +116,7 @@ export async function update<C extends Col>(col: C, id: string, patch: Record<st
     const prev: Record<string, any> = {}, next: Record<string, any> = {};
     for (const k of Object.keys(patch)) if (JSON.stringify(cur[k]) !== JSON.stringify(patch[k])) { prev[k] = cur[k] ?? null; next[k] = patch[k]; }
     if (Object.keys(next).length) {
-      const log = { id: uid(), at: now, v: now, by: actor.uid, byName: actor.name, dev: actor.dev, kind: patch.void ? 'bekor' : 'tahrir', col, docId: id, prev, next, text: patch.void ? `Bekor qilindi (${col}): ${patch.voidReason || ''}` : `O‘zgartirildi (${col}): ${Object.keys(next).join(', ')}` };
+      const log = { id: uid(), at: now, ct: now, v: now, by: actor.uid, byName: actor.name, dev: actor.dev, kind: patch.void ? 'bekor' : 'tahrir', col, docId: id, prev, next, text: patch.void ? `Bekor qilindi (${col}): ${patch.voidReason || ''}` : `O‘zgartirildi (${col}): ${Object.keys(next).join(', ')}` };
       entries.push({ c: 'log', d: log as any });
     }
   }
@@ -138,6 +138,7 @@ export async function applyRemote(col: Col, docs: Base[]): Promise<number> {
   const map = new Map(arr.map((x) => [x.id, x]));
   const entries: { c: Col; d: Base }[] = [];
   for (const d of docs) {
+    if (dropFilter && dropFilter(col, d)) continue;   // sinov tozalanganidan oldingi yozuv — qabul qilinmaydi
     const local = map.get(d.id);
     const key = col + '/' + d.id;
     if (local && outbox[key] && local.v > d.v) continue;
@@ -180,6 +181,32 @@ export async function importAll(data: Partial<DB>): Promise<number> {
   }
   changeHook?.();
   return n;
+}
+
+/* ---------- Sinov ma’lumotlarini tozalash ---------- */
+let dropFilter: ((col: Col, d: Base) => boolean) | null = null;
+/** Serverdan kelgan qaysi yozuvlar tashlab yuborilishini belgilash (sinov tozalangan bo‘lsa) */
+export const setDropFilter = (fn: ((col: Col, d: Base) => boolean) | null) => { dropFilter = fn; };
+/** Berilgan to‘plamlardan "before" vaqtidan oldin yaratilgan (ct) yozuvlarni qurilmadan o‘chirish. O‘chirilganlar soni */
+export async function purge(cols: Col[], before: number): Promise<{ col: Col; id: string }[]> {
+  const next: any = { ...db.value };
+  const gone: { col: Col; id: string }[] = [];
+  for (const c of cols) {
+    const keep: Base[] = [];
+    for (const d of next[c] as Base[]) { if ((d.ct ?? d.at) < before) gone.push({ col: c, id: d.id }); else keep.push(d); }
+    next[c] = keep;
+  }
+  if (!gone.length) return gone;
+  db.value = next;
+  for (const g of gone) delete outbox[g.col + '/' + g.id];
+  if (idb) {
+    const tx = idb.transaction(['docs', 'meta'], 'readwrite');
+    for (const g of gone) tx.objectStore('docs').delete(g.col + '/' + g.id);
+    tx.objectStore('meta').put(outbox, 'outbox');
+    await tx.done;
+  }
+  outboxCount.value = Object.keys(outbox).length;
+  return gone;
 }
 
 export async function wipeLocal(): Promise<void> {

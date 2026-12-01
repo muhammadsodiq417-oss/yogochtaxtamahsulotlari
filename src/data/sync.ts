@@ -15,6 +15,7 @@ let failed: Record<string, string> = {};
 let started = false;
 
 export const setFbModule = (m: typeof import('./fb')) => { fbm = m; };
+export const getFb = () => fbm;
 
 const ORDER: Col[] = ['users', 'devices', 'settings', 'rates'];
 

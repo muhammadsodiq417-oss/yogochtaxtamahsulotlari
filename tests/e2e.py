@@ -433,7 +433,7 @@ def run(viewport, tag):
         toast_has(page, 'Kirim saqlandi')
         expect(page.locator('.top b', has_text='Qurilish Savdo')).to_be_visible()          # kirim sahifasi
         expect(page.locator('td', has_text='12,5 kg')).to_be_visible()
-        page.get_by_role('button', name=re.compile('Ta’minotchi \(akt sverka\)')).click()
+        page.get_by_role('button', name=re.compile(r'Ta’minotchi \(akt sverka\)')).click()
         expect(page.get_by_role('heading', name='Shu ta’minotchidan olingan mahsulotlar')).to_be_visible()
         expect(page.locator('td', has_text='Sement M400').first).to_be_visible()
         expect(page.locator('.fig .b', has_text='287 500')).to_be_visible()                 # bizning qarzimiz
@@ -579,13 +579,138 @@ def run(viewport, tag):
         step(f'{tag}: arrachi o‘z buyrug‘ini ko‘radi; buyruq va andoza bera olmaydi')
         b.close()
 
-for vp, tag in [({'width': 390, 'height': 844}, 'mob'), ({'width': 1440, 'height': 900}, 'desk')]:
+def run_touch():
+    """Telefon sensori (iPhone o‘lchami, barmoq bilan bosish): ro‘yxatdan tanlash, yangi qo‘shish, surishda tanlanmaslik"""
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=os.environ.get('CHROME_PATH') or None)
+        dev = {k: v for k, v in p.devices['iPhone 13'].items() if k != 'default_browser_type'}
+        ctx = b.new_context(**dev, locale='uz-UZ', timezone_id='Asia/Tashkent')
+        page = ctx.new_page()
+        page.on('pageerror', lambda e: errors.append(f'[touch] pageerror: {e}'))
+        page.goto(URL)
+        expect(page.get_by_text('Birinchi sozlash')).to_be_visible(timeout=10000)
+        field(page, 'Biznes nomi').fill('Sinov'); field(page, 'Ismingiz').fill('Ali'); field(page, 'Login').fill('ali')
+        page.locator('#p1').fill('qattiq-parol-1'); page.locator('#p2').fill('qattiq-parol-1')
+        field(page, 'dollar kursi').fill('12 000')
+        page.get_by_role('button', name='Boshlash').tap()
+        expect(page.get_by_text('4 xonali PIN')).to_be_visible(timeout=10000)
+        for d in '12341234': page.locator('.keypad button', has_text=re.compile('^' + d + '$')).tap()
+        expect(page.locator('.top')).to_be_visible(timeout=10000)
+        page.goto(URL + '#/products')
+        page.get_by_role('button', name='Tovar', exact=True).first.tap()
+        pk = page.locator('.sheet label.field', has_text='Kategoriya')
+        pk.locator('button.inp').tap()
+        pk.locator('button.li', has_text='Asboblar').tap()
+        expect(pk.locator('button.inp')).to_have_text(re.compile('Asboblar'))
+        pk.locator('button.inp').tap()
+        pk.locator('input').tap(); pk.locator('input').type('Gipsokarton')
+        pk.locator('button.li', has_text='Yangi kategoriya').tap()
+        expect(pk.locator('button.inp')).to_have_text(re.compile('Gipsokarton'))
+        pk.locator('button.inp').tap()
+        box = pk.locator('button.li', has_text='Tom yopish').bounding_box()
+        cdp = ctx.new_cdp_session(page)
+        x, y = box['x'] + 40, box['y'] + 20
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
+        for k in range(1, 6): cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': y - k * 12}]})
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        expect(pk.locator('button.li.on')).to_have_text(re.compile('Gipsokarton'))   # surish tanlamadi
+        pk.locator('button.li', has_text='Mahkamlagichlar').tap()
+        expect(pk.locator('button.inp')).to_have_text(re.compile('Mahkamlagichlar'))
+        shot(page, 'touch-picker')
+        step('touch: ro‘yxatdan barmoq bilan tanlash, yangi qo‘shish, surishda tanlanmaydi')
+        b.close()
+
+def run_reset():
+    """Sinov rejimi: banner, sinov ma’lumotlarini tozalash (mahsulot saqlanadi), haqiqiy ishni boshlash"""
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=os.environ.get('CHROME_PATH') or None)
+        ctx = b.new_context(viewport={'width': 1280, 'height': 860}, locale='uz-UZ', timezone_id='Asia/Tashkent')
+        page = ctx.new_page()
+        page.on('pageerror', lambda e: errors.append(f'[reset] pageerror: {e}'))
+        page.goto(URL)
+        expect(page.get_by_text('Birinchi sozlash')).to_be_visible(timeout=10000)
+        field(page, 'Biznes nomi').fill('Sinov'); field(page, 'Ismingiz').fill('Ali'); field(page, 'Login').fill('ali')
+        page.locator('#p1').fill('qattiq-parol-1'); page.locator('#p2').fill('qattiq-parol-1')
+        fill_num(page, 'dollar kursi', '12 000')
+        page.get_by_role('button', name='Boshlash').click()
+        expect(page.get_by_text('4 xonali PIN')).to_be_visible(timeout=10000)
+        pin(page, '1234'); pin(page, '1234')
+        banner = page.locator('.test-banner')
+        expect(banner).to_contain_text('SINOV REJIMI', timeout=10000)
+        # sinov ma’lumotlari: tovar va harajat
+        page.goto(URL + '#/products')
+        page.get_by_role('button', name='Tovar', exact=True).first.click()
+        field(page, 'Nomi').fill('Mix 100')
+        fill_num(page, 'Sotuv narxi', '20 000')
+        page.get_by_role('button', name='Saqlash').click()
+        toast_has(page, 'Mahsulot saqlandi'); sheet_closed(page)
+        page.goto(URL + '#/expenses')
+        page.get_by_role('button', name=re.compile('^Harajat$')).click()
+        fill_num(page, 'Summa', '77 000')
+        page.get_by_role('button', name='Saqlash').click()
+        toast_has(page, 'Harajat yozildi'); sheet_closed(page)
+        expect(page.get_by_text(re.compile(r'77\s000')).first).to_be_visible()
+        # boshqarish
+        banner.get_by_role('link', name='Boshqarish').click()
+        expect(page.get_by_role('heading', name='Sinov rejimi yoqilgan')).to_be_visible()
+        expect(page.get_by_text(re.compile('Jami o‘chiriladi'))).to_contain_text('harajat 1')
+        shot(page, 'reset-01-panel')
+        page.get_by_role('button', name='Sinov ma’lumotlarini tozalash').click()
+        page.locator('.sheet').get_by_role('button', name='Tozalash').click()
+        toast_has(page, 'Tozalandi')
+        page.goto(URL + '#/expenses')
+        expect(page.get_by_text(re.compile(r'77\s000'))).to_have_count(0)
+        page.goto(URL + '#/products')
+        expect(page.get_by_text('Mix 100').first).to_be_visible()   # mahsulot saqlandi
+        expect(page.locator('.rate-chip')).to_contain_text(re.compile(r'12\s000'))   # joriy kurs qayta yozildi
+        step('sinov: tozalash — harajat o‘chdi, mahsulot va kurs saqlandi')
+        # haqiqiy ishni boshlash
+        page.goto(URL + '#/settings?tab=test')
+        page.get_by_role('button', name='Haqiqiy ishni boshlash').click()
+        sh = page.locator('.sheet')
+        expect(sh.get_by_role('button', name='Haqiqiy ishni boshlash')).to_be_disabled()
+        sh.locator('input').fill('boshla')
+        sh.get_by_role('button', name='Haqiqiy ishni boshlash').click()
+        toast_has(page, 'BOSHLASH deb yozing')
+        expect(banner).to_be_visible()
+        page.get_by_role('button', name='Haqiqiy ishni boshlash').click()
+        sh.locator('input').fill('BOSHLASH')
+        sh.get_by_role('button', name='Haqiqiy ishni boshlash').click()
+        toast_has(page, 'Haqiqiy ish boshlandi')
+        expect(banner).to_have_count(0)
+        expect(page.get_by_text(re.compile('Haqiqiy ish .* dan boshlangan'))).to_be_visible()
+        expect(page.get_by_role('button', name='Sinov ma’lumotlarini tozalash')).to_have_count(0)
+        page.reload()
+        expect(page.locator('.keypad').or_(page.locator('.top'))).to_be_visible(timeout=10000)
+        if page.locator('.keypad').count(): pin(page, '1234')
+        page.goto(URL + '#/products')
+        expect(page.get_by_text('Mix 100').first).to_be_visible()
+        expect(page.locator('.test-banner')).to_have_count(0)
+        shot(page, 'reset-02-live')
+        step('sinov: haqiqiy ish boshlandi — tasdiq so‘zi, banner yo‘qoldi, qayta yuklashda ham')
+        b.close()
+
+for vp, tag in [] if os.environ.get('ONLY') else [({'width': 390, 'height': 844}, 'mob'), ({'width': 1440, 'height': 900}, 'desk')]:
     try:
         run(vp, tag)
     except Exception as e:
         print('✗ XATO', tag, ':', str(e)[:2500])
         errors.append(f'[{tag}] FAIL: {str(e)[:500]}')
         break
+
+if not errors and not os.environ.get('ONLY'):
+    try:
+        run_touch()
+    except Exception as e:
+        print('✗ XATO touch :', str(e)[:2500])
+        errors.append(f'[touch] FAIL: {str(e)[:500]}')
+
+if not errors:
+    try:
+        run_reset()
+    except Exception as e:
+        print('✗ XATO reset :', str(e)[:2500])
+        errors.append(f'[reset] FAIL: {str(e)[:500]}')
 
 print('\nO‘tdi:', len(results))
 if errors:

@@ -148,7 +148,11 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .h1 { font-family: var(--f-num); font-weight: 800; font-size: clamp(30px, 6vw, 46px); line-height: 1; letter-spacing: -.01em; text-wrap: balance; }
 .list { display: flex; flex-direction: column; }
 .li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 2px; border-bottom: 1px solid var(--line-2); align-items: center; color: var(--ink); text-align: left; background: none; border-left: 0; border-right: 0; border-top: 0; width: 100%; cursor: pointer; font-size: 15px; }
-.li:hover { background: var(--surface-2); background: color-mix(in srgb, var(--sand) 50%, transparent); }
+/* Hover faqat sichqonchali qurilmada: telefonda bosilgan qator "yopishib" qolmasin */
+@media (hover: hover) { .li:hover { background: var(--surface-2); background: color-mix(in srgb, var(--sand) 50%, transparent); } }
+.li.on { background: var(--pine-soft); }
+button, a, .li, .seg button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.pick-list .li { min-height: 48px; }
 .li .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .li .s { font-size: 13px; color: var(--ink-3); grid-column: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .li .v { font-weight: 700; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -319,3 +323,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 4px; vertical-align: middle; animation: livepulse 2s ease-in-out infinite; }
 @keyframes livepulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+
+/* Sinov rejimi yozuvi */
+.test-banner { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 12px; border-radius: 12px; background: repeating-linear-gradient(135deg, var(--pine-soft) 0 14px, color-mix(in srgb, var(--pine) 35%, var(--pine-soft)) 14px 28px); border: 1.5px dashed var(--pine-2); color: var(--ink); font-size: 14px; }
+.test-banner b { letter-spacing: .06em; }
+.test-banner .btn { height: 34px; }
+.content.flush > .test-banner { margin: 10px 16px 0; }
