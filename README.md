@@ -40,20 +40,21 @@ Yog‘ochga ishlov berish va uning savdosi uchun web ilova. Telefon va kompyuter
 
 Pul butun sonda saqlanadi (so‘m, sent), hajm — mm³ da, uzunlik — mm da. Kurs bo‘yicha ko‘paytirish BigInt bilan, yarimdan yuqorisi yaxlitlanadi. Kasr xatosi (0,1 + 0,2) bo‘lmaydi. Hamma formula `src/domain/` da va mustaqil testlar bilan tekshirilgan.
 
-## Serverni ulash (Firebase)
+## Server (Firebase) — ulangan
 
-1. console.firebase.google.com → **Add project** → nomi `yogochtaxtamahsulotlari`.
-2. **Authentication** → Get started → **Email/Password** ni yoqing.
-3. **Firestore Database** → Create database → `eur3 (Europe)` → production mode.
-4. **Firestore → Rules**: shu repodagi `firestore.rules` matnini to‘liq qo‘ying va **Publish**.
-5. ⚙️ Project settings → Web app (`</>`) → `firebaseConfig` ni `src/data/config.ts` dagi `BUILD_FB_CONFIG` ga yozing (yoki ilovada egasi Sozlamalar → Server bo‘limida qo‘yadi).
-6. Birinchi ochilishda **egasi** hisobi yaratiladi. Keyin hodimlarga Sozlamalar → Foydalanuvchilar bo‘limidan login beriladi.
+Loyiha: **`yogochsavdosi`** (Spark, bepul). Authentication: Email/Password yoqilgan. Firestore: `(default)`, `eur3 (Europe)`, production mode, qoidalar `firestore.rules` dan joylangan. Web app: `Torets`.
+
+Sozlama `src/data/config.ts` da (`PROD_FB_CONFIG`) — bu qiymatlar maxfiy emas, himoya `firestore.rules` da. Server faqat asosiy yig‘ishda (`npm run build`) ulanadi; `npm run dev`, unit testlar va `VITE_LOCAL_ONLY=1 npm run build` lokal rejimda ishlaydi (CI dagi brauzer sinovi haqiqiy bazaga tegmaydi).
+
+- Birinchi ochilishda **egasi** hisobi yaratiladi (birinchi ro‘yxatdan o‘tgan egallaydi). Keyin hodimlarga Sozlamalar → Foydalanuvchilar bo‘limidan login beriladi.
+- `firestore.rules` o‘zgarsa (`npx vite-node tools/gen-rules.ts`), yangi matnni Firestore → Rules ga qo‘yib **Publish** qiling.
+- Server ulanishidan oldin lokal rejimda kiritilgan ma’lumot shu qurilmaning brauzerida alohida qoladi, serverga o‘zi o‘tmaydi.
 
 ## Domen
 
-**Bepul alohida domen (asosiy manzil): `<loyiha>.web.app`** — Firebase Hosting, Spark (bepul) tarifida.
+**Bepul alohida domen (asosiy manzil): `https://yogochsavdosi.web.app`** — Firebase Hosting, Spark (bepul) tarifida. Hosting sayti yaratilgan; GitHub'dan avtomatik joylash uchun quyidagi sir kerak:
 
-1. Firebase konsoli → **Build → Hosting → Get started** (oxirigacha *Next/Continue*). Shunda `<loyiha>.web.app` sayti yaratiladi.
+1. (bajarilgan) Firebase konsoli → Hosting → `yogochsavdosi` sayti.
 2. console.cloud.google.com/iam-admin/serviceaccounts → shu loyiha → **Create service account** (nomi `github-deploy`) → rollar: **Firebase Hosting Admin** va **API Keys Viewer** → Done.
 3. Yaratilgan hisob → **Keys → Add key → Create new key → JSON**. Fayl kompyuterga tushadi.
 4. GitHub repo → **Settings → Secrets and variables → Actions → New repository secret**: nomi `FIREBASE_SERVICE_ACCOUNT`, qiymati — JSON faylning to‘liq matni. Faylni hech kimga yubormang va keyin kompyuterdan o‘chiring.
@@ -71,7 +72,7 @@ npm run dev          # ishlab chiqish
 npm run typecheck    # tiplar
 npm test             # 92 ta unit va integratsiya testi
 npx vite-node tools/gen-rules.ts   # firestore.rules ni yangilash
-npm run build && npx vite preview --port 4173 &
+VITE_LOCAL_ONLY=1 npm run build && npx vite preview --port 4173 &
 python3 tests/e2e.py # brauzerda to‘liq sinov (telefon va kompyuter)
 ```
 

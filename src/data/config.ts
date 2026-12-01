@@ -2,7 +2,22 @@
    Agar bo‘sh bo‘lsa, egasi ilova ichida "Sozlamalar → Server" dan qo‘yishi mumkin (shu qurilma uchun). */
 export interface FbConfig { apiKey: string; authDomain: string; projectId: string; storageBucket?: string; messagingSenderId?: string; appId: string }
 
-export const BUILD_FB_CONFIG: FbConfig | null = null;
+/* Asosiy server: Firebase loyihasi "yogochsavdosi" (Firestore eur3).
+   Bu qiymatlar maxfiy emas: brauzer ilovasi uchun ochiq identifikator, himoya firestore.rules da. */
+const PROD_FB_CONFIG: FbConfig = {
+  apiKey: 'AIzaSyBEzqZHislMfwDL0Bv-peY6Ou5Xtj83a48',
+  authDomain: 'yogochsavdosi.firebaseapp.com',
+  projectId: 'yogochsavdosi',
+  storageBucket: 'yogochsavdosi.firebasestorage.app',
+  messagingSenderId: '338619165713',
+  appId: '1:338619165713:web:eda034b3f298afe4abd5b0',
+};
+
+/* Faqat asosiy yig‘ishda (npm run build) server ulanadi.
+   npm run dev, unit testlar va VITE_LOCAL_ONLY=1 bilan yig‘ilgan sinov nusxasi lokal rejimda ishlaydi,
+   shunda brauzer sinovi haqiqiy serverda hisob ochmaydi. */
+export const BUILD_FB_CONFIG: FbConfig | null =
+  import.meta.env.PROD && import.meta.env.VITE_LOCAL_ONLY !== '1' ? PROD_FB_CONFIG : null;
 
 export const LOGIN_DOMAIN = 'yogoch-hisob.app';
 const LS_KEY = 'yh-fb-config';

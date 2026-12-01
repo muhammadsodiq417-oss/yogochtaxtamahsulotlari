@@ -46,16 +46,24 @@ jobs:
           git diff --exit-code firestore.rules || (echo "firestore.rules eskirgan: npx vite-node tools/gen-rules.ts" && exit 1)
           npx -y firebase-tools@14 emulators:exec --only firestore --project demo-yogoch "RULES=1 npx vitest run tests/rules.test.ts"
 
-      - name: Yig‘ish
-        run: npm run build
+      # Sinov nusxasi serverga ulanmaydi: e2e haqiqiy bazada hisob ochmasligi uchun
+      - name: Yig‘ish (sinov uchun, lokal rejim)
+        run: VITE_LOCAL_ONLY=1 npm run build
 
       - name: Brauzerda to‘liq sinov (telefon va kompyuter)
         run: |
           python3 -m pip install --quiet playwright
           python3 -m playwright install --with-deps chromium
           npx vite preview --port 4173 --strictPort &
+          PREVIEW_PID=$!
           sleep 4
           python3 tests/e2e.py http://localhost:4173/
+          kill $PREVIEW_PID || true
+
+      - name: Yig‘ish (asosiy, server bilan)
+        run: |
+          npm run build
+          grep -rq "yogochsavdosi" dist/assets || (echo "Server sozlamasi yig‘ilgan ilovaga tushmadi" && exit 1)
 
       - name: GitHub Pages'ga joylash (faqat hamma test o‘tsa)
         uses: peaceiris/actions-gh-pages@v4
