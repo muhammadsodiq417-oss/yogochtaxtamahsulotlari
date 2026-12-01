@@ -30,8 +30,12 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
     { page: 'clients', label: 'Mijozlar', icon: 'people', path: 'clients' },
     { page: 'debts', label: 'Nasiya va qarzlar', icon: 'debt', path: 'debts' }
   ] },
+  { title: 'Mahsulot va ta’minot', items: [
+    { page: 'products', label: 'Mahsulotlar', icon: 'box', path: 'products' },
+    { page: 'supply', label: 'Ta’minot (kirim)', icon: 'download', path: 'supply' },
+    { page: 'suppliers', label: 'Ta’minotchilar', icon: 'supply', path: 'suppliers' }
+  ] },
   { title: 'Moliya', items: [
-    { page: 'suppliers', label: 'Ta’minotchilar', icon: 'supply', path: 'suppliers' },
     { page: 'expenses', label: 'Harajatlar', icon: 'cost', path: 'expenses' },
     { page: 'staff', label: 'Hodimlar va ish haqi', icon: 'staff', path: 'staff' },
     { page: 'reports', label: 'Hisobotlar', icon: 'report', path: 'reports' }

@@ -170,7 +170,7 @@ function OutputForm({ batchId }: { batchId?: string }) {
     closeDialog();
   });
   if (!open.length) return <Sheet title="Tayyor mahsulot" onClose={closeDialog}><div class="empty"><b>{mineOnly ? 'Sizda arrada partiya yo‘q' : 'Arrada partiya yo‘q'}</b><span>Avval {raw()}ni arraga bering.</span><button class="btn pri" onClick={() => openDialog('batch')}>Arraga berish</button></div></Sheet>;
-  if (!prods.length) return <Sheet title="Tayyor mahsulot" onClose={closeDialog}><div class="empty"><b>Mahsulotlar ro‘yxati bo‘sh</b><span>Sozlamalarda taxta, brus kabi mahsulotlarni o‘lchami bilan qo‘shing.</span>{isBoss(role.value) && <button class="btn pri" onClick={() => openDialog('product')}>Mahsulot qo‘shish</button>}</div></Sheet>;
+  if (!prods.length) return <Sheet title="Tayyor mahsulot" onClose={closeDialog}><div class="empty"><b>Mahsulotlar ro‘yxati bo‘sh</b><span>Mahsulotlar bo‘limida taxta, brus kabi mahsulotlarni o‘lchami bilan qo‘shing.</span>{isBoss(role.value) && <button class="btn pri" onClick={() => openDialog('product')}>Mahsulot qo‘shish</button>}</div></Sheet>;
   return (
     <Sheet title="Tayyor mahsulot kiritish" onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} label="Kiritish" />}>
       <Field label="Partiya (stanok)"><Select value={bid} onChange={(v) => { setBid(v); const fp = firstPlan(v); if (fp) setPid(fp); }} options={open.map((x) => [x.id, `${maps.value.machines.get(x.machineId)?.name || 'Stanok'}: ${rawLabel(maps.value.loads.get(x.loadId), x.rows)}, ${x.count} dona, ${fmtVol(x.vol)}${x.orderId ? ', buyruq' : ''}`])} /></Field>
@@ -480,7 +480,7 @@ function PartyForm({ kind, id }: { kind: 'client' | 'supplier'; id?: string }) {
 
 /* ---------- Mahsulot ---------- */
 const KINDS = ['Taxta', 'Brus', 'Reyka', 'Pol taxtasi', 'Vagonka', 'Gorbil', 'Boshqa'];
-function ProductForm({ id, goods }: { id?: string; goods?: boolean }) {
+function ProductForm({ id, goods, onSaved }: { id?: string; goods?: boolean; onSaved?: (id: string) => void }) {
   const cur = id ? db.value.products.find((x) => x.id === id) : null;
   const cats = categories.value;
   const [pk, setPk] = useState<'wood' | 'goods'>(cur?.kind || (goods ? 'goods' : 'wood'));
@@ -518,8 +518,10 @@ function ProductForm({ id, goods }: { id?: string; goods?: boolean }) {
     const data = isG
       ? { ...common, kind: 'goods' as const, gunit, unit: 'q' as SellUnit, cost: cost ?? 0, t: 0, w: 0, l: 0, species: '', sawPay: null }
       : { ...common, kind: 'wood' as const, t: t!, w: w!, l: l!, species, unit, sawPay: payRate && payRate > 0 ? { unit: payUnit, rate: payRate } : null };
-    if (id) await update('products', id, data); else await put('products', data);
+    let pid = id || '';
+    if (id) await update('products', id, data); else pid = (await put('products', data)).id;
     toast('Mahsulot saqlandi'); closeDialog();
+    onSaved?.(pid);
   });
   return (
     <Sheet title={id ? 'Mahsulotni tahrirlash' : isG ? 'Yangi tovar' : 'Yangi mahsulot'} onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} />}>
@@ -602,7 +604,7 @@ function EmployeeForm({ id }: { id?: string }) {
       <div class="grid2"><Field label="Telefon"><input class="inp" type="tel" value={phone} onInput={(e) => setPhone((e.target as HTMLInputElement).value)} /></Field><Field label="Lavozimi"><Select value={position} onChange={setPosition} options={['Arrachi', 'Yordamchi', 'Omborchi', 'Sotuvchi', 'Haydovchi', 'Qorovul', 'Boshqa'].map((x) => [x, x])} /></Field></div>
       <Field label="Ish haqi turi"><Seg value={pay} onChange={setPay} options={[['kunbay', 'Kunbay'], ['ishbay', 'Ishbay'], ['oylik', 'Oylik']]} /></Field>
       {pay === 'ishbay' && <Field label="Nima uchun to‘lanadi"><Seg value={basis} onChange={setBasis} options={[['product', 'Mahsulot turiga qarab'], ['m3_log', `Arralangan ${raw()} m³`], ['m3_out', 'Tayyor mahsulot m³'], ['dona', 'Tayyor mahsulot dona']]} /></Field>}
-      {byProduct ? <div class="alert info">Har mahsulotning arrachi haqi mahsulotning o‘zida yoziladi (Arra sexi → Mahsulotlar yoki Sozlamalar → Mahsulot). Arrachi tayyor mahsulot kiritishi bilan ish haqi o‘zi hisoblanadi.</div>
+      {byProduct ? <div class="alert info">Har mahsulotning arrachi haqi mahsulotning o‘zida yoziladi (Mahsulotlar bo‘limi). Arrachi tayyor mahsulot kiritishi bilan ish haqi o‘zi hisoblanadi.</div>
         : <Field label={rateLabel}><MoneyInput value={rateV} onValue={setRate} cur="UZS" /></Field>}
     </Sheet>
   );
@@ -659,72 +661,6 @@ function AttendanceForm() {
 }
 
 /* ---------- Ombor tuzatish ---------- */
-/* ---------- Tovar kirimi: ta’minotchidan sotib olingan mahsulot ---------- */
-interface RLine { key: string; productId: string; qty: number | null; price: number | null }
-function ReceiptForm({ productId }: { productId?: string }) {
-  const prods = activeProducts.value.slice().sort((a, b) => (isGoods(b) ? 1 : 0) - (isGoods(a) ? 1 : 0) || (a.cat || '').localeCompare(b.cat || '') || a.name.localeCompare(b.name));
-  const rr = rate.value;
-  const stock = productStock(db.value);
-  const [supplierId, setSupplierId] = useState('');
-  const [cur, setCur] = useState<Cur>('UZS');
-  const defCost = (pid: string, c: Cur) => { const p = maps.value.products.get(pid); return p?.cost ? convert(p.cost, p.cur, c, rr) : null; };
-  const first = productId || prods.find((p) => isGoods(p))?.id || prods[0]?.id || '';
-  const newLine = (pid = first): RLine => ({ key: Math.random().toString(36).slice(2), productId: pid, qty: null, price: defCost(pid, cur) });
-  const [lines, setLines] = useState<RLine[]>([newLine()]);
-  const [paid, setPaid] = useState<number | null>(null);
-  const [method, setMethod] = useState<PayMethod>('naqd');
-  const [at, setAt] = useState(Date.now());
-  const [note, setNote] = useState('');
-  const [busy, run] = useBusy();
-  const setLine = (k: string, patch: Partial<RLine>) => setLines(lines.map((l) => (l.key === k ? { ...l, ...patch } : l)));
-  // asosiy miqdor: tovarda 1/1000 birlik, yog‘ochda dona; summa = narx × miqdor
-  const calc = lines.map((l) => {
-    const p = maps.value.products.get(l.productId);
-    const base = p && l.qty && l.qty > 0 ? Math.round(l.qty) : 0;
-    const sum = p && base && l.price !== null && l.price >= 0 ? (isGoods(p) ? mulDivRound(l.price, base, 1000) : l.price * base) : 0;
-    return { l, p, base, sum };
-  });
-  const total = calc.reduce((a, c) => a + c.sum, 0);
-  const pd = paid ?? (supplierId ? 0 : total);
-  const ok = calc.filter((c) => c.base > 0);
-  const err = !ok.length ? 'Mahsulot va miqdorni kiriting' : ok.some((c) => c.l.price === null || c.l.price < 0) ? 'Kirim narxini kiriting' : pd < 0 || pd > total ? 'To‘lov jami summadan oshmasin' : !supplierId && pd !== total ? 'Ta’minotchisiz kirimda to‘liq to‘lanadi (qarz yozib bo‘lmaydi)' : !rr ? 'Avval dollar kursini kiriting' : '';
-  const save = () => run(async () => {
-    if (err) throw new Error(err);
-    const items = ok.map((c) => ({ productId: c.l.productId, dona: c.base, price: c.l.price!, sum: c.sum }));
-    await put('receipts', { at, ...(supplierId ? { supplierId } : {}), items, cur, total, rate100: rr, paid: pd, payMethod: method, note: note.trim() });
-    toast(`Kirim saqlandi: ${items.length} xil, ${fmtAmt(cur, total)}`); closeDialog();
-  });
-  const suppliers = live(db.value.suppliers).filter((x) => x.active !== false);
-  if (!prods.length) return <Sheet title="Tovar kirimi" onClose={closeDialog}><div class="empty"><b>Mahsulot yo‘q</b><span>Avval tovarni qo‘shing (nomi, birligi, narxi).</span>{isBoss(role.value) && <button class="btn pri" onClick={() => openDialog('product', { goods: true })}>Tovar qo‘shish</button>}</div></Sheet>;
-  return (
-    <Sheet title="Tovar kirimi" onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} label="Kirimni saqlash" />}>
-      <Field label="Ta’minotchi" hint={supplierId ? 'To‘lanmagan qismi unga qarz bo‘lib yoziladi' : 'Tanlanmasa: to‘liq to‘langan kirim'}><Picker value={supplierId} onChange={(v) => { setSupplierId(v); setPaid(null); }} items={suppliers.map((x) => ({ id: x.id, name: x.name, sub: x.phone }))} placeholder="Nomini yozing" addLabel="Yangi ta’minotchi" onAdd={async (name) => { const d = await put('suppliers', { name, active: true }); setSupplierId(d.id); }} /></Field>
-      <Field label="Valyuta"><Seg value={cur} onChange={(c) => { setCur(c); setLines(lines.map((l) => ({ ...l, price: defCost(l.productId, c) }))); setPaid(null); }} options={CURS} /></Field>
-      {calc.map((c, i) => (
-        <div key={c.l.key} class="panel stack line-ed" style="gap:8px">
-          <div class="row between"><b>{i + 1}-mahsulot</b>{lines.length > 1 && <button class="icon-btn" style="width:36px;height:36px" aria-label="Qatorni o‘chirish" onClick={() => setLines(lines.filter((l) => l.key !== c.l.key))}><Icon name="trash" size={18} /></button>}</div>
-          <Select value={c.l.productId} onChange={(v) => setLine(c.l.key, { productId: v, qty: null, price: defCost(v, cur) })} options={prods.map((p) => [p.id, `${p.name}${p.cat ? ' · ' + p.cat : ''} (qoldiq ${fmtQ(p, stock.get(p.id)?.dona || 0)})`])} />
-          <div class="grid2">
-            <Field label="Miqdor">{isGoods(c.p) ? <NumInput key={c.l.productId} value={c.l.qty} onValue={(v) => setLine(c.l.key, { qty: v })} scale={3} maxDec={decOf(c.p)} unit={unitOf(c.p)} /> : <NumInput key={c.l.productId} value={c.l.qty} onValue={(v) => setLine(c.l.key, { qty: v })} unit="dona" />}</Field>
-            <Field label={`Kirim narxi, 1 ${unitOf(c.p)}`}><MoneyInput value={c.l.price} onValue={(v) => setLine(c.l.key, { price: v })} cur={cur} /></Field>
-          </div>
-          {c.sum > 0 && <div class="small">Summa: <b>{fmtAmt(cur, c.sum)}</b>{c.p && c.p.price ? ` · sotuv narxi ${fmtAmt(c.p.cur, c.p.price)} / ${unitOf(c.p)}` : ''}</div>}
-        </div>
-      ))}
-      <button class="btn" onClick={() => setLines([...lines, newLine(prods.find((p) => !lines.some((l) => l.productId === p.id))?.id || first)])}><Icon name="plus" size={18} />Yana mahsulot</button>
-      <div class="grid2"><Field label="Hozir to‘landi"><MoneyInput value={pd} onValue={setPaid} cur={cur} /></Field><Field label="Usul"><Select value={method} onChange={(v) => setMethod(v as PayMethod)} options={Object.entries(PAY_LABEL) as any} /></Field></div>
-      <When value={at} onChange={setAt} />
-      <Field label="Izoh"><input class="inp" value={note} placeholder="Masalan: faktura raqami" onInput={(e) => setNote((e.target as HTMLInputElement).value)} /></Field>
-      <div class="panel tint stack" style="gap:2px">
-        <Kv k="Jami" v={fmtAmt(cur, total)} />
-        <Kv k="To‘landi" v={fmtAmt(cur, pd)} />
-        {supplierId && total - pd > 0 && <Kv k="Ta’minotchiga qarz" v={fmtAmt(cur, total - pd)} cls="debt" />}
-      </div>
-      {err && ok.length > 0 && <div class="alert">{err}</div>}
-    </Sheet>
-  );
-}
-
 function AdjustForm({ productId }: { productId?: string }) {
   const stock = productStock(db.value);
   const prods = activeProducts.value;
@@ -843,7 +779,6 @@ export function DialogHost() {
     case 'employee': return <EmployeeForm key={key} {...p} />;
     case 'salaryPay': return <SalaryPayForm key={key} {...p} />;
     case 'adjust': return <AdjustForm key={key} {...p} />;
-    case 'receipt': return <ReceiptForm key={key} {...p} />;
     case 'user': return <UserForm key={key} {...p} />;
     case 'attendance': return <AttendanceForm key={key} />;
     case 'password': return <PasswordForm key={key} />;

@@ -41,13 +41,12 @@ export function StockPage() {
   const lows = lowStock(d, stock);
   const rawLow = lowM3 > 0 && rawRest < lowM3 * 1e9;
   const lowIds = new Set(lows.map((x) => x.product.id));
-  const rcpts = live(d.receipts).slice().reverse().slice(0, 8);
   return (
     <Shell title="Ombor va qoldiq" sub={`Yog‘och mahsuloti: ${fmtVol(totalVol)} · tovar: ${all.filter((s) => isGoods(s.product) && s.dona > 0).length} xil`}>
       <div class="row" style="gap:8px">
-        {can(r, 'receipts') && <button class="btn pri" onClick={() => openDialog('receipt')}><Icon name="truck" size={18} />Tovar kirimi</button>}
+        {can(r, 'receipts') && <button class="btn pri" onClick={() => go('supply/new')}><Icon name="download" size={18} />Tovar kirimi</button>}
         {can(r, 'adjusts') && <button class="btn" onClick={() => openDialog('adjust')}><Icon name="check" size={18} />Qoldiqni sanash</button>}
-        {boss && <button class="btn ghost" onClick={() => openDialog('product', { goods: true })}><Icon name="plus" size={18} />Tovar qo‘shish</button>}
+        <button class="btn ghost" onClick={() => go('products')}><Icon name="box" size={18} />Mahsulotlar</button>
       </div>
       {(lows.length > 0 || rawLow) && (
         <div class="alert warn stack" style="gap:4px" role="alert">
@@ -76,7 +75,7 @@ export function StockPage() {
                 );
               })}</tbody>
             </table></div>
-          ) : <Empty title="Mahsulotlar yo‘q" text="Sozlamalarda mahsulotlarni o‘lchami bilan qo‘shing." action={boss && <button class="btn pri" onClick={() => openDialog('product')}>Mahsulot qo‘shish</button>} />}
+          ) : <Empty title="Mahsulotlar yo‘q" text="Mahsulotlar bo‘limida qo‘shing." action={<button class="btn pri" onClick={() => go('products')}>Mahsulotlar</button>} />}
         </section>
       )}
       {goods.length > 0 && (
@@ -97,12 +96,6 @@ export function StockPage() {
           </table></div>
         </section>
       )}
-      {rcpts.length > 0 && can(r, 'receipts', 'read') && r !== 'sotuvchi' && (
-        <section class="stack" style="gap:8px">
-          <div class="sec-h"><h2>Oxirgi kirimlar</h2></div>
-          {rcpts.map((x) => <ReceiptRow key={x.id} id={x.id} />)}
-        </section>
-      )}
       <div class="cols">
         <section class="stack" style="gap:8px">
           <div class="sec-h"><h2>{Raw()} qoldig‘i</h2><b class="num">{fmtVol(rawRest)}</b></div>
@@ -119,24 +112,6 @@ export function StockPage() {
         </section>
       </div>
     </Shell>
-  );
-}
-
-/** Kirim qatori: ta’minotchi, nimalar, summa; egasi bekor qila oladi */
-function ReceiptRow({ id }: { id: string }) {
-  const x = db.value.receipts.find((r) => r.id === id)!;
-  const pm = maps.value.products;
-  const doVoid = async () => {
-    const reason = await ask({ title: 'Kirimni bekor qilish', text: 'Kirim o‘chirilmaydi: hisobdan chiqadi va jurnalda qoladi. Mahsulot qoldig‘i kamayadi.', input: 'Sababi', ok: 'Bekor qilish', danger: true });
-    if (!reason) return;
-    await voidDoc('receipts', id, reason); await logEvent('bekor', `Tovar kirimi bekor qilindi: ${reason}`); toast('Bekor qilindi');
-  };
-  return (
-    <div class={'li' + (x.void ? ' void' : '')} style="cursor:default">
-      <span class="t">{(x.supplierId && maps.value.suppliers.get(x.supplierId)?.name) || 'Ta’minotchisiz'}</span><span class="v">{fmtAmt(x.cur, x.total)}</span>
-      <span class="s">{fmtRel(x.at)}: {x.items.map((it) => `${pm.get(it.productId)?.name || ''} ${fmtQ(pm.get(it.productId), it.dona)}`).join('; ')}{x.total - x.paid > 0 ? ` · qarz ${fmtAmt(x.cur, x.total - x.paid)}` : ''}</span>
-      <span class="vs">{x.void ? 'bekor' : isBoss(role.value) ? <button class="btn sm ghost danger" onClick={doVoid}>Bekor</button> : ''}</span>
-    </div>
   );
 }
 

@@ -55,7 +55,8 @@ type Method = 'size' | 'gost' | 'manual';
 
 function LoadNew() {
   const sets = settings.value;
-  const [supplierId, setSupplierId] = useState('');
+  const q0 = route.value.q;
+  const [supplierId, setSupplierId] = useState(q0.s && maps.value.suppliers.has(q0.s) ? q0.s : '');
   const [truck, setTruck] = useState('');
   const [driver, setDriver] = useState('');
   const [species, setSpecies] = useState(sets.species?.[0] || 'Qarag‘ay');

@@ -62,9 +62,9 @@ def run(viewport, tag):
         step(f'{tag}: birinchi sozlash, parol tekshiruvi, PIN')
         shot(page, f'{tag}-02-home-empty')
 
-        # 2. Sozlamalar: mahsulotlar
-        page.goto(URL + '#/settings')
-        page.get_by_role('button', name='Mahsulot va stanok').click()
+        # 2. Mahsulotlar bo‘limi: yog‘och mahsulotlari
+        page.goto(URL + '#/products')
+        expect(page.get_by_text('Hali mahsulot yo‘q')).to_be_visible()
         page.get_by_role('button', name='Mahsulot', exact=True).click()
         fill_num(page, 'Sotuv narxi', '3 950 000')
         fill_num(page, 'Arrachi haqi', '1 500')   # 1 dona taxta uchun arrachiga 1 500 so‘m
@@ -79,7 +79,13 @@ def run(viewport, tag):
         sheet_closed(page)
         expect(page.get_by_text('Taxta 25×150×6000')).to_be_visible()
         expect(page.get_by_text('Brus 100×100×6000')).to_be_visible()
-        step(f'{tag}: mahsulotlar qo‘shildi (o‘lcham bo‘yicha hajm)')
+        expect(page.get_by_text('arrachiga 1 500 so‘m / dona')).to_be_visible()
+        expect(page.get_by_text('arrachi haqi belgilanmagan')).to_be_visible()   # brus
+        shot(page, f'{tag}-02b-products')
+        page.locator('td', has_text='Taxta 25×150×6000').click()
+        expect(page.locator('.fig', has_text='Sotuv narxi').locator('.b')).to_have_text(re.compile(r'3\s950\s000'))
+        page.goto(URL + '#/settings')
+        step(f'{tag}: mahsulotlar bo‘limida qo‘shildi (o‘lcham bo‘yicha hajm)')
 
         # 3. Kassa boshlang‘ich qoldiq
         page.get_by_role('button', name='Kassa va soliq').click()
@@ -148,9 +154,7 @@ def run(viewport, tag):
 
         # 6. Arraga berish: 10 × 26
         page.goto(URL + '#/saw')
-        expect(page.get_by_role('heading', name='Mahsulotlar va arrachi haqi')).to_be_visible()
-        expect(page.get_by_text('arrachiga 1 500 so‘m / dona')).to_be_visible()
-        expect(page.get_by_text('arrachi haqi belgilanmagan')).to_be_visible()   # brus
+        expect(page.get_by_role('heading', name='Mahsulotlar va arrachi haqi')).to_have_count(0)   # arra sexidan ajratilgan
         page.get_by_role('button', name='Yog‘ochni arraga berish').click()
         page.locator('.sheet button', has_text='Dilshod').click()
         row26 = page.locator('.sheet .row', has_text='26 sm')
@@ -191,7 +195,7 @@ def run(viewport, tag):
 
         # 7b. Andoza: 1 m³ xom yog‘ochdan 0,4 m³ taxta + 0,2 m³ brus
         page.goto(URL + '#/settings')
-        page.get_by_role('button', name='Mahsulot va stanok').click()
+        page.get_by_role('button', name='Stanok va andoza').click()
         page.get_by_role('button', name='Andoza', exact=True).click()
         lines = page.locator('.sheet .line-ed')
         expect(lines).to_have_count(2)
@@ -391,27 +395,51 @@ def run(viewport, tag):
         step(f'{tag}: bog‘liq yozuvi bor sotuvni bekor qilish bloklandi')
 
         # 18b. Qurilish mollari: tovar (qop), kirim, sotuv, kam qoldi, admin panel, savdo tahlili
-        page.goto(URL + '#/settings')
-        page.get_by_role('button', name='Mahsulot va stanok').click()
+        page.goto(URL + '#/products')
         page.get_by_role('button', name='Tovar', exact=True).click()
-        expect(page.locator('.sheet h2, .sheet .sheet-h', has_text='Yangi tovar').first).to_be_visible()
+        expect(page.locator('.sheet .sheet-h', has_text='Yangi tovar')).to_be_visible()
         field(page, 'Nomi').fill('Sement M400')
         field(page, 'O‘lchov birligi').select_option('qop')
         fill_num(page, 'Sotuv narxi', '65 000'); fill_num(page, 'Kirim narxi', '55 000')
         fill_num(page, 'og‘irligi', '50'); fill_num(page, 'Kam qolish chegarasi', '5')
         page.get_by_role('button', name='Saqlash').click()
         toast_has(page, 'Mahsulot saqlandi'); sheet_closed(page)
-        expect(page.get_by_text(re.compile(r'Qurilish mollari · tovar, qop'))).to_be_visible()
-        page.goto(URL + '#/stock')
-        page.get_by_role('button', name='Tovar kirimi').click()
-        page.locator('.sheet label.field', has_text='Ta’minotchi').locator('input').fill('Qurilish Savdo')
+        expect(page.get_by_role('heading', name='Qurilish mollari')).to_be_visible()
+        expect(page.get_by_text('Tovar · birligi: qop, 1 qop = 50 kg')).to_be_visible()
+        # Ta’minot bo‘limi: yangi kirim sahifasidan yana bir tovar qo‘shiladi va o‘zi tanlanadi
+        page.goto(URL + '#/supply')
+        expect(page.get_by_text('Bu davrda tovar kirimi yo‘q')).to_be_visible()
+        page.locator('button:visible', has_text='Tovar kirimi').first.click()
+        page.locator('label.field', has_text='Ta’minotchi').locator('input').fill('Qurilish Savdo')
         page.get_by_role('button', name=re.compile('Yangi ta’minotchi')).click()
-        fill_num(page, 'Miqdor', '20')
-        expect(page.locator('.sheet').get_by_text('1 100 000 so‘m').first).to_be_visible()   # 20 × 55 000
+        page.get_by_role('button', name='Yangi tovar qo‘shish').click()
+        field(page, 'Nomi').fill('Mix 100 mm')
+        field(page, 'O‘lchov birligi').select_option('kg')
+        fill_num(page, 'Sotuv narxi', '20 000'); page.locator('.sheet label.field', has_text='Kirim narxi').locator('input').fill('15 000')
+        page.locator('.sheet').get_by_role('button', name='Saqlash').click()
+        toast_has(page, 'Mahsulot saqlandi'); sheet_closed(page)
+        expect(page.locator('.line-ed select').first).to_have_value(re.compile('.+'))
+        expect(page.locator('.line-ed select option:checked').first).to_have_text(re.compile('^Mix 100 mm'))
+        fill_num(page, 'Miqdor', '12,5')
+        expect(page.get_by_text('187 500 so‘m').first).to_be_visible()                 # 12,5 kg × 15 000
+        page.get_by_role('button', name='Yana mahsulot').click()
+        page.locator('.line-ed select').nth(1).select_option(label='Sement M400 · Qurilish mollari (qoldiq 0\u00a0qop)')
+        page.locator('.line-ed').nth(1).locator('label.field', has_text='Miqdor').locator('input').fill('20')
+        expect(page.locator('.big', has_text='1 287 500')).to_be_visible()                # 187 500 + 20 × 55 000
         fill_num(page, 'Hozir to‘landi', '1 000 000')
-        expect(page.locator('.sheet').get_by_text('100 000 so‘m').last).to_be_visible()     # qarz
+        shot(page, f'{tag}-10a-supply-new')
+        expect(page.locator('.kv', has_text='Ta’minotchiga qarz').get_by_text('287 500 so‘m')).to_be_visible()
         page.get_by_role('button', name='Kirimni saqlash').click()
-        toast_has(page, 'Kirim saqlandi'); sheet_closed(page)
+        toast_has(page, 'Kirim saqlandi')
+        expect(page.locator('.top b', has_text='Qurilish Savdo')).to_be_visible()          # kirim sahifasi
+        expect(page.locator('td', has_text='12,5 kg')).to_be_visible()
+        page.get_by_role('button', name=re.compile('Ta’minotchi \(akt sverka\)')).click()
+        expect(page.get_by_role('heading', name='Shu ta’minotchidan olingan mahsulotlar')).to_be_visible()
+        expect(page.locator('td', has_text='Sement M400').first).to_be_visible()
+        expect(page.locator('.fig .b', has_text='287 500')).to_be_visible()                 # bizning qarzimiz
+        shot(page, f'{tag}-10a2-supplier')
+        page.goto(URL + '#/products'); shot(page, f'{tag}-10a3-products-all')
+        page.goto(URL + '#/stock')
         expect(page.locator('td b', has_text='20 qop')).to_be_visible()
         page.goto(URL + '#/sales/new')
         page.locator('section .panel select').first.select_option(label='Sement M400 (qoldiq 20\u00a0qop)')
@@ -437,7 +465,7 @@ def run(viewport, tag):
         expect(page.get_by_role('heading', name='Mahsulotlar: qaysi qanday sotilmoqda')).to_be_visible()
         expect(page.locator('td', has_text='Sement M400').first).to_be_visible()
         shot(page, f'{tag}-10d-analysis')
-        step(f'{tag}: qurilish mollari (qop): kirim, sotuv, og‘irlik, kam qoldi, admin panel, savdo tahlili')
+        step(f'{tag}: mahsulotlar, ta’minot va ta’minotchi bo‘limlari; tovar (qop, kg): kirim, sotuv, og‘irlik, kam qoldi, admin panel, tahlil')
 
         # 19. Foydalanuvchi va rol
         page.goto(URL + '#/settings')

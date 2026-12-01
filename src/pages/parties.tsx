@@ -8,12 +8,12 @@ import { can, isBoss } from '../data/perm';
 import { rate, fmtBal, maps } from '../ui/hooks';
 import { openDialog } from '../ui/dialog';
 import { clientBalances, supplierBalances, live, balToUZS, overdue } from '../domain/calc';
-import { fmtAmt, fmtUZS, fmtVol, sum, type Cur } from '../lib/num';
+import { fmtAmt, fmtUZS, fmtVol, sum, type Cur, fmtInt } from '../lib/num';
 import { fmtDateTime, fmtDate, rangeOf } from '../lib/dates';
 import { PAY_LABEL } from '../data/types';
 import { go, back, route } from '../ui/router';
 import { raw, Raw } from '../lib/words';
-import { fmtQ } from '../lib/units';
+import { fmtQ, unitOf } from '../lib/units';
 
 export function PartyList({ kind }: { kind: 'client' | 'supplier' }) {
   const id = route.value.parts[1];
@@ -87,6 +87,8 @@ function PartyView({ kind, id }: { kind: 'client' | 'supplier'; id: string }) {
       <div class="row no-print">
         {isC && can(r, 'clientPays') && <button class="btn pri" onClick={() => openDialog('clientPay', { partyId: id })}><Icon name="cash" size={18} />To‘lov qabul qilish</button>}
         {!isC && can(r, 'supplierPays') && <button class="btn pri" onClick={() => openDialog('supplierPay', { partyId: id })}><Icon name="cash" size={18} />To‘lov qilish</button>}
+        {!isC && can(r, 'receipts') && <button class="btn" onClick={() => go('supply/new?s=' + id)}><Icon name="download" size={18} />Tovar kirimi</button>}
+        {!isC && can(r, 'loads') && <button class="btn" onClick={() => go('loads/new?s=' + id)}><Icon name="truck" size={18} />Yuk qabul</button>}
         {isC && can(r, 'sales') && <button class="btn" onClick={() => go('sales/new')}><Icon name="sale" size={18} />Sotuv</button>}
         {can(r, isC ? 'clients' : 'suppliers') && <button class="btn" onClick={() => openDialog(kind, { id })}><Icon name="edit" size={18} />Tahrirlash</button>}
         <button class="btn" onClick={() => window.print()}><Icon name="print" size={18} />Akt sverka (PDF)</button>
@@ -94,6 +96,7 @@ function PartyView({ kind, id }: { kind: 'client' | 'supplier'; id: string }) {
       </div>
       {x.address && <Kv k="Manzil" v={x.address} />}
       {x.note && <Kv k="Izoh" v={x.note} />}
+      {!isC && <SupplierGoods id={id} />}
       <section class="stack">
         <div class="sec-h"><h2>Hisob-kitob (akt sverka)</h2><Seg small value={cur} onChange={setCur} options={[['UZS', 'so‘m'], ['USD', '$']]} /></div>
         <RangePick value={range} onChange={setRange} />
@@ -107,6 +110,30 @@ function PartyView({ kind, id }: { kind: 'client' | 'supplier'; id: string }) {
         </table></div>
       </section>
     </Shell>
+  );
+}
+
+/** Ta’minotchidan olingan mahsulotlar: jami miqdor, oxirgi narx va sana; yog‘och yuklari jamlanmasi */
+function SupplierGoods({ id }: { id: string }) {
+  const d = db.value;
+  const pm = maps.value.products;
+  const by = new Map<string, { q: number; sum: number; n: number; last: number; price: number; cur: Cur }>();
+  for (const rc of live(d.receipts)) if (rc.supplierId === id) for (const it of rc.items) {
+    const x = by.get(it.productId) || { q: 0, sum: 0, n: 0, last: 0, price: 0, cur: rc.cur };
+    x.q += it.dona; x.n++;
+    if (rc.at >= x.last) { x.last = rc.at; x.price = it.price; x.cur = rc.cur; }
+    by.set(it.productId, x);
+  }
+  const loads = live(d.loads).filter((l) => l.supplierId === id);
+  const rows = [...by.entries()].sort((a, b) => b[1].last - a[1].last);
+  if (!rows.length && !loads.length) return null;
+  return (
+    <section class="stack" style="gap:6px">
+      <div class="sec-h"><h2>Shu ta’minotchidan olingan mahsulotlar</h2></div>
+      {rows.length > 0 && <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Mahsulot</th><th class="r">Jami olingan</th><th class="r">Oxirgi narx</th><th class="r">Oxirgi kirim</th></tr></thead>
+        <tbody>{rows.map(([pid, x]) => { const p = pm.get(pid); return <tr key={pid} style="cursor:pointer" onClick={() => go('products/' + pid)}><td>{p?.name || '—'}{p?.cat ? <div class="small muted">{p.cat}</div> : null}</td><td class="r">{fmtQ(p, x.q)}<div class="small muted">{x.n} marta</div></td><td class="r">{fmtAmt(x.cur, x.price)} / {unitOf(p)}</td><td class="r nowrap">{fmtDate(x.last)}</td></tr>; })}</tbody></table></div>}
+      {loads.length > 0 && <div class="kv"><span>{raw()[0].toUpperCase() + raw().slice(1)} yuklari: {loads.length} ta, {fmtInt(sum(loads.map((l) => l.count)))} dona</span><b>{fmtVol(sum(loads.map((l) => l.vol)))}</b></div>}
+    </section>
   );
 }
 

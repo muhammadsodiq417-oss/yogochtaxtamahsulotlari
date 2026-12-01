@@ -15,25 +15,6 @@ import { raw, Raw } from '../lib/words';
 
 const pct = (a: number, b: number) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0);
 
-/** Admin: arradan chiqadigan mahsulotlar va har birining arrachi haqi */
-function ProductsPanel() {
-  const prods = activeProducts.value;
-  const payTxt = (p: (typeof prods)[number]) => (p.sawPay?.rate ? `arrachiga ${fmtUZS(p.sawPay.rate)} / ${p.sawPay.unit === 'm3' ? 'm³' : p.sawPay.unit}` : 'arrachi haqi belgilanmagan');
-  return (
-    <section class="stack" style="gap:8px">
-      <div class="sec-h"><h2>Mahsulotlar va arrachi haqi</h2><button class="btn sm" onClick={() => openDialog('product')}><Icon name="plus" size={16} />Mahsulot</button></div>
-      {prods.length ? (
-        <div class="list">{prods.map((p) => (
-          <button key={p.id} class="li" onClick={() => openDialog('product', { id: p.id })}>
-            <span class="t">{p.name}</span><span class={'v' + (p.sawPay?.rate ? '' : ' debt')} style="font-size:14px">{p.sawPay?.rate ? fmtUZS(p.sawPay.rate) : '—'}</span>
-            <span class="s">{payTxt(p)}</span><span class="vs"><Icon name="edit" size={16} /></span>
-          </button>
-        ))}</div>
-      ) : <Empty title="Mahsulot yo‘q" text="Arradan chiqadigan taxta, brus, reyka kabi mahsulotlarni o‘lchami bilan qo‘shing va arrachi haqini yozing (1 dona, 1 metr yoki 1 m³ uchun)." action={<button class="btn pri" onClick={() => openDialog('product')}>Mahsulot qo‘shish</button>} />}
-    </section>
-  );
-}
-
 /** Buyruq kartasi: nima kiradi → nima chiqadi, reja va haqiqat */
 function OrderCard({ s }: { s: OrderStat }) {
   const r = role.value;
@@ -137,7 +118,6 @@ export function SawPage() {
         {can(r, 'outputs') && <button class="btn" onClick={() => openDialog('output')}><Icon name="out" size={18} />Tayyor mahsulot kiritish</button>}
       </div>
 
-      {isBoss(r) && <ProductsPanel />}
 
       {(myOrders.length > 0 || isBoss(r)) && (
         <section class="stack" style="gap:8px">

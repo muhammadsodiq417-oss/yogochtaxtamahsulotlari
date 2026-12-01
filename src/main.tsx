@@ -31,6 +31,8 @@ import { JournalPage } from './pages/journal';
 import { SettingsPage } from './pages/settings';
 import { AuditPage } from './pages/audit';
 import { PanelPage } from './pages/panel';
+import { ProductsPage } from './pages/products';
+import { SupplyPage } from './pages/supply';
 import { startAutoAudit } from './data/auditRunner';
 import { autoBackup, loadBackupInfo } from './data/backup';
 import { startReportReminder } from './ui/daily';
@@ -58,6 +60,8 @@ function Router() {
     case 'settings': return <SettingsPage />;
     case 'audit': return <AuditPage />;
     case 'panel': return <PanelPage />;
+    case 'products': return <ProductsPage />;
+    case 'supply': return <SupplyPage />;
     default: return <Home />;
   }
 }

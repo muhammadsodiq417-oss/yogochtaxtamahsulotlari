@@ -1,4 +1,4 @@
-/* Xom ashyo nomi: Sozlamalar → Mahsulot va stanok → "Xom ashyo nomi".
+/* Xom ashyo nomi: Sozlamalar → Stanok va andoza → "Xom ashyo nomi".
    Standart: "yog‘och". Egasi "g‘o‘la", "brus", "lafet" va hokazoga o‘zgartirishi mumkin.
    Qo‘shimchalar so‘zga to‘g‘ridan-to‘g‘ri qo‘shiladi: raw() + 'lar', raw() + 'ni'. */
 import { signal } from '@preact/signals';

@@ -117,7 +117,7 @@ function SaleNew() {
       go('sales/' + doc.id);
     } catch (e: any) { toast(e?.message || 'Xato', true); } finally { setBusy(false); }
   };
-  if (!prods.length) return <Shell title="Yangi sotuv"><Empty title="Mahsulotlar yo‘q" text="Avval sozlamalarda mahsulotlarni qo‘shing." /></Shell>;
+  if (!prods.length) return <Shell title="Yangi sotuv"><Empty title="Mahsulotlar yo‘q" text="Avval Mahsulotlar bo‘limida mahsulot qo‘shing." action={<button class="btn pri" onClick={() => go('products')}>Mahsulotlar</button>} /></Shell>;
   const clients = live(db.value.clients);
   const balsAll = clientBalances(db.value);
   return (

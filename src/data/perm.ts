@@ -53,9 +53,11 @@ export const can = (role: Role | undefined, col: Col, kind: 'read' | 'write' = '
 export const isBoss = (role?: Role) => role === 'egasi' || role === 'menejer';
 
 /** Bo‘limlarga kirish huquqi (menyu uchun) */
-export type Page = 'panel' | 'home' | 'loads' | 'saw' | 'stock' | 'sales' | 'returns' | 'clients' | 'suppliers' | 'debts' | 'expenses' | 'staff' | 'reports' | 'journal' | 'settings' | 'audit' | 'cash';
+export type Page = 'panel' | 'products' | 'supply' | 'home' | 'loads' | 'saw' | 'stock' | 'sales' | 'returns' | 'clients' | 'suppliers' | 'debts' | 'expenses' | 'staff' | 'reports' | 'journal' | 'settings' | 'audit' | 'cash';
 export const PAGE_ROLES: Record<Page, Role[]> = {
   panel: BOSS,
+  products: ['egasi', 'menejer', 'omborchi', 'sotuvchi'],
+  supply: ['egasi', 'menejer', 'omborchi'],
   home: ALL,
   loads: ['egasi', 'menejer', 'omborchi'],
   saw: ALL,
