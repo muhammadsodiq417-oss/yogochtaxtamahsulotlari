@@ -267,7 +267,7 @@ function OrdersStrip() {
       <div class="sec-h"><h2>{r === 'arrachi' ? 'Sizga buyruq' : 'Ochiq buyruqlar'}: {list.length} ta</h2><button class="btn sm" onClick={() => go('saw')}>Arra sexi</button></div>
       {list.slice(0, 4).map((x) => (
         <button key={x.order.id} class="li" onClick={() => go('saw')}>
-          <span class="t">{x.order.raw || rawLabel(m.loads.get(x.order.loadId))}, {fmtVol(x.order.inVol)}</span><span class="v bluec">{Math.round(x.pct * 100)}%</span>
+          <span class="t">{x.order.raw || rawLabel(m.loads.get(x.order.loadId))}, {x.order.inCount ? `${x.order.inCount} dona (${fmtVol(x.order.inVol)})` : fmtVol(x.order.inVol)}</span><span class="v bluec">{Math.round(x.pct * 100)}%</span>
           <span class="s">→ {x.lines.map((l) => `${m.products.get(l.line.productId)?.name || '—'} ${fmtInt(l.line.dona)} dona`).join(', ')}</span><span class="vs">{fmtRel(x.order.at)}</span>
         </button>
       ))}

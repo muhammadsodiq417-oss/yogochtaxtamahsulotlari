@@ -107,7 +107,9 @@ export function Login() {
     setBusy(true); setErr('');
     const r = await signIn(login, pass);
     setBusy(false);
-    if (r) { setErr(r); setPass(''); }
+    if (r) { setErr(r); setPass(''); return; }
+    // Yangi kirish: oldingi foydalanuvchi qolgan sahifada emas, Bosh panelda ochiladi
+    if (location.hash && location.hash !== '#/home') location.hash = '#/home';
   };
   const blocked = loginBlockedUntil();
   return (

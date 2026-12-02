@@ -61,6 +61,8 @@ function ReturnNew({ saleId }: { saleId?: string }) {
   const [method, setMethod] = useState<PayMethod>('naqd');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  // Saqlangach sotuv chekiga o‘tiladi: o‘tish paytida "hammasi qaytarilgan" bo‘sh oynasi ko‘rinmasin
+  const [saved, setSaved] = useState(false);
   let items: ReturnItem[] = [];
   if (sale) {
     items = saleItems.filter((it) => (qty[it.productId] || 0) > 0).map((it) => {
@@ -81,10 +83,11 @@ function ReturnNew({ saleId }: { saleId?: string }) {
     if (err || busy) { if (err) toast(err, true); return; }
     setBusy(true);
     try {
+      setSaved(true);
       await put('returns', { clientId: clientId || null, saleId: sale?.id, items, cur, total, rate100: sale?.rate100 || rate.value, refund: ref, refundMethod: method, note: note.trim() });
       toast('Qaytarish saqlandi. Mahsulot omborga qaytdi.');
       go(sale ? 'sales/' + sale.id : 'returns');
-    } catch (e: any) { toast(e?.message || 'Xato', true); } finally { setBusy(false); }
+    } catch (e: any) { setSaved(false); toast(e?.message || 'Xato', true); } finally { setBusy(false); }
   };
   return (
     <Shell title="Qaytarish" sub={sale ? `Sotuv ${fmtDateTime(sale.at)}` : 'Mahsulotni omborga qaytarish'} actions={<button class="icon-btn" aria-label="Yopish" onClick={() => back('returns')}><Icon name="close" /></button>}>
@@ -103,7 +106,7 @@ function ReturnNew({ saleId }: { saleId?: string }) {
                   <span class="small muted">Narx: {fmtAmt(sale.cur, it.price)} / {it.unit === 'q' ? unitOf(p) : it.unit === 'm3' ? 'm³' : it.unit}</span>
                   </>); })()}
                 </div>
-              )) : <Empty title="Bu sotuvdagi hamma mahsulot qaytarilgan" />}
+              )) : saved ? <Empty title="Qaytarish saqlandi" /> : <Empty title="Bu sotuvdagi hamma mahsulot qaytarilgan" action={<button class="btn" onClick={() => go('sales/' + sale.id)}>Sotuvga qaytish</button>} />}
             </>
           ) : (
             <>

@@ -579,7 +579,7 @@ def run(viewport, tag):
         expect(page.get_by_text(re.compile(r'Sement M400: narxni faqat tushirish mumkin \(ko‘pi bilan 65\s000'))).to_be_visible()
         fill_num(page, 'Narx, 1 qop', '50 000')
         expect(page.get_by_text('Sement M400: bu narxda sotib bo‘lmaydi, tannarxdan past')).to_be_visible()
-        assert '55' not in page.locator('.panel', has_text='Narxni faqat tushirish').first.inner_text().replace('Narx, 1 qop', '')   # tannarx ko‘rsatilmaydi
+        assert '55' not in page.locator('.cart-line', has_text='Narxni faqat tushirish').first.inner_text().replace('Narx, 1 qop', '')   # tannarx ko‘rsatilmaydi
         fill_num(page, 'Narx, 1 qop', '60 000')
         expect(page.get_by_text('Sement M400: bu narxda sotib bo‘lmaydi, tannarxdan past')).to_have_count(0)
         expect(page.get_by_text(re.compile('narxni faqat tushirish mumkin \\('))).to_have_count(0)
@@ -986,15 +986,40 @@ def run_scenario():
         expect(page.locator('.sale-line .debt', has_text='Tannarxi:')).to_be_visible()      # egasiga tannarx ko‘rsatiladi
         fill_num(page, 'Narx, 1 dona', '360 000')
         expect(page.get_by_text(re.compile(r'tannarxdan past sotib bo‘lmaydi'))).to_have_count(0)
+        # ikonka nom ustiga chiqmaydi (kartochka ichida yonma-yon)
+        ov = page.evaluate("""() => [...document.querySelectorAll('.cat-tile')].map((t) => { const i = t.querySelector('.p-ic').getBoundingClientRect(), n = t.querySelector('.nm').getBoundingClientRect(); return i.right <= n.left + 0.5 || i.bottom <= n.top + 0.5; })""")
+        assert ov and all(ov), f'ikonka nom ustiga chiqqan: {ov}'
+        # ikkinchi mahsulot: savat ixcham — oldingisi bir qatorga yig‘iladi, yangisi ochiq
+        page.locator('.cat-tile', has_text='Reka 25×50').click()
+        expect(page.locator('.cart-h')).to_contain_text('Savat: 2 ta mahsulot')
+        expect(page.locator('.cart-line').nth(0)).not_to_have_class(re.compile(r'\bopen\b'))
+        expect(page.locator('.cart-line').nth(0).locator('.cl-t')).to_contain_text('5 dona × 360 000 so‘m / dona')
+        expect(page.locator('.cart-line.open')).to_contain_text('Reka 25×50')
+        fill_num(page, 'Miqdor', '2')
+        page.locator('.cart-line').nth(0).locator('.cl-tap').click()                        # birinchisini ochish
+        expect(page.locator('.cart-line').nth(0)).to_have_class(re.compile(r'\bopen\b'))
+        expect(page.locator('.cart-line.open')).to_have_count(1)
+        shot(page, 'ssenariy-08-cart')
         page.get_by_role('button', name='To‘liq naqd').click()
-        expect(page.locator('.big', has_text=re.compile(r'1\s800\s000'))).to_be_visible()
+        expect(page.locator('.big', has_text=re.compile(r'1\s920\s000'))).to_be_visible()
         page.get_by_role('button', name='Sotuvni yakunlash').click()
         toast_has(page, 'Sotuv saqlandi')
+        # chek: darhol chiqadi
+        expect(page.locator('.sale-ok')).to_contain_text('Sotuv saqlandi')
+        rc = page.locator('section.receipt')
+        expect(rc.locator('.rc-item')).to_have_count(2)
+        expect(rc.locator('.rc-total')).to_contain_text('1 920 000')
+        expect(rc).to_contain_text('Torets'); expect(rc).to_contain_text('Naqd')
+        expect(page.get_by_role('button', name='Chekni ulashish')).to_be_visible()
+        expect(page.get_by_role('button', name='Chop etish')).to_be_visible()
+        time.sleep(0.8); shot(page, 'ssenariy-09-receipt')
+        page.get_by_role('button', name='Yangi sotuv').click()
+        expect(page.locator('.top', has_text='Yangi sotuv')).to_be_visible()
         # 10. Ombor: strapila 15, reka 38; yuk qoldig‘i 20 dona (9,6 m³)
         page.goto(URL + '#/stock')
         page.locator('.seg button', has_text='dona').first.click()
         expect(page.locator('tr', has_text='Strapila 50×150').locator('td b', has_text='15 dona')).to_be_visible()
-        expect(page.locator('tr', has_text='Reka 25×50').locator('td b', has_text='38 dona')).to_be_visible()
+        expect(page.locator('tr', has_text='Reka 25×50').locator('td b', has_text='36 dona')).to_be_visible()
         page.goto(URL + '#/saw')
         page.get_by_role('button', name='Arrachiga buyruq').click()
         expect(page.locator('.sheet label.field', has_text='Qaysi xom yog‘ochdan').locator('option:checked')).to_contain_text('qoldi 20 dona')
@@ -1002,7 +1027,7 @@ def run_scenario():
         expect(page.locator('.sheet .order-calc')).to_contain_text('20 dona × 0,4800 m³ = 9,600 m³')
         page.locator('.sheet').get_by_role('button', name='Bekor qilish').click(); sheet_closed(page)
         shot(page, 'ssenariy-03-saw')
-        step('ssenariy: arrachi haqi 98 000; tugagan mahsulot tanlanmaydi, tannarxdan past sotilmaydi; sotuv 5 strapila = 1 800 000; ombor strapila 15, reka 38; yukda 20 dona (9,6 m³) qoldi')
+        step('ssenariy: arrachi haqi 98 000; tugagan mahsulot tanlanmaydi, tannarxdan past sotilmaydi; savat ixcham, sotuv 5 strapila + 2 reka = 1 920 000, chek chiqdi; ombor strapila 15, reka 36; yukda 20 dona (9,6 m³) qoldi')
 
         # 11. Buyruqsiz arraga berish: mos standart o‘zi tanlanadi; yangi standart shu oynadan
         page.get_by_role('button', name='Yog‘ochni arraga berish').click()
@@ -1083,6 +1108,97 @@ def run_scenario():
         page.goto(URL + '#/home'); time.sleep(0.5)
         shot(page, 'ssenariy-07-home')
         step('ssenariy: telefonda bo‘limlar yopiq (bosilsa ochiladi), 390 va 320 px da hech narsa ekrandan chiqmaydi')
+
+        # 14. Rollar: arrachi va sotuvchi o‘z telefonidan
+        def me_out():
+            page.locator('button.avatar.mob').click(); page.get_by_role('button', name='Chiqish').click()
+            expect(page.locator('#login')).to_be_visible()
+        def login(u, pw):
+            page.locator('#login').fill(u); page.locator('#pass').fill(pw); page.get_by_role('button', name='Kirish').click()
+        def owner_in():
+            login('admin', 'qattiq-parol-1')
+            expect(page.get_by_text('4 xonali PIN')).to_be_visible(); pin(page, '1234'); pin(page, '1234')
+            expect(page.locator('.top')).to_be_visible()
+        def approve(name):
+            page.goto(URL + '#/settings'); page.get_by_role('button', name='Foydalanuvchilar').click()
+            page.locator('.li', has_text=name).first.wait_for()
+            page.get_by_role('button', name='Tasdiqlash').first.click()
+        def give_login(name, login_, pw, role_):
+            page.goto(URL + '#/staff'); page.locator('td', has_text=name).first.click()
+            page.locator('section[aria-label="Ilovaga kirish"]').get_by_role('button', name='Login va parol berish').click()
+            expect(field(page, 'Roli')).to_have_value(role_)
+            field(page, 'Login').fill(login_); page.locator('.sheet input[type=password]').fill(pw)
+            page.get_by_role('button', name='Saqlash').click(); toast_has(page, 'Saqlandi'); sheet_closed(page)
+        def clean(where):
+            t = page.inner_text('main')
+            assert not re.search(r'\bfoyda\b', t.lower()) and 'Tannarx' not in t and 'tannarxi' not in t.lower(), f'{where}: foyda/tannarx ko‘rinib qoldi'
+            assert_fits(page, where)
+        page.goto(URL + '#/staff')
+        page.get_by_role('button', name=re.compile('^Hodim$')).click()
+        field(page, 'Ismi').fill('Jasur'); field(page, 'Lavozimi').select_option('Sotuvchi')
+        page.get_by_role('button', name='Saqlash').click(); toast_has(page, 'Hodim saqlandi')
+        give_login('Oybek', 'oybek', 'arrachi-777', 'arrachi')
+        give_login('Jasur', 'jasur', 'sotuvchi-777', 'sotuvchi')
+        me_out(); login('oybek', 'arrachi-777')
+        expect(page.get_by_text('hali tasdiqlanmagan')).to_be_visible()                     # yangi telefon — egasi tasdiqlaydi
+        page.get_by_role('button', name='Boshqa login bilan kirish').click()
+        owner_in(); approve('Oybek'); me_out()
+        login('oybek', 'arrachi-777'); expect(page.get_by_text('4 xonali PIN')).to_be_visible(); pin(page, '1111'); pin(page, '1111')
+        expect(page.locator('.top b', has_text='Bosh panel')).to_be_visible()
+        # arrachi: bosh sahifa, taqiqlangan bo‘limlar, yukdan olish, tayyor mahsulot, o‘z ish haqi
+        expect(page.get_by_role('button', name='Yukdan oldim')).to_be_visible()
+        clean('arrachi: bosh')
+        for path in ['reports', 'sales', 'sales/new', 'products', 'clients', 'loads', 'journal', 'audit', 'stock', 'debts', 'expenses']:
+            page.goto(URL + '#/' + path); expect(page.locator('.top b', has_text='Bosh panel')).to_be_visible()
+        for path in ['saw', 'staff', 'settings']:
+            page.goto(URL + '#/' + path); time.sleep(0.4); clean(f'arrachi: {path}')
+        page.goto(URL + '#/staff')
+        expect(page.locator('main')).not_to_contain_text('Jasur')                                # boshqalarning haqi ko‘rinmaydi
+        expect(page.locator('main')).to_contain_text('Oybek')
+        page.goto(URL + '#/home')
+        page.get_by_role('button', name='Yukdan oldim').click()
+        sh = page.locator('.sheet')
+        expect(sh.locator('.sheet-h', has_text='Yukdan olish')).to_be_visible()
+        expect(sh.locator('button.chip[aria-pressed="true"]', has_text='Oybek')).to_be_visible()  # o‘zi tanlangan
+        sh.locator('.row', has_text=re.compile(r'qoldi \d+ ta')).first.locator('button[aria-label="Ko‘paytirish"]').click()
+        sh.get_by_role('button', name='Yukdan oldim').click()
+        toast_has(page, 'Belgilandi: 1 dona'); sheet_closed(page)
+        page.get_by_role('button', name='Tayyor mahsulot', exact=True).click()
+        page.locator('.sheet label.field', has_text='Mahsulot').locator('select').select_option(label='Reka 25×50')
+        page.locator('.sheet .stepper input').fill('2')
+        page.get_by_role('button', name='Kiritish', exact=True).click(); toast_has(page, 'Kiritildi'); sheet_closed(page)
+        shot(page, 'ssenariy-10-sawyer')
+        step('ssenariy: arrachi — telefondan kirdi (egasi tasdiqladi), foyda/tannarx yo‘q, taqiqlangan bo‘limlar yopiq, yukdan oldi (o‘zi tanlangan), tayyor mahsulot kiritdi, faqat o‘z ish haqi')
+
+        me_out(); login('jasur', 'sotuvchi-777')
+        expect(page.get_by_text('hali tasdiqlanmagan')).to_be_visible()
+        page.get_by_role('button', name='Boshqa login bilan kirish').click()
+        owner_in(); approve('Jasur'); me_out()
+        login('jasur', 'sotuvchi-777'); expect(page.get_by_text('4 xonali PIN')).to_be_visible(); pin(page, '2222'); pin(page, '2222')
+        expect(page.locator('.top b', has_text='Bosh panel')).to_be_visible()
+        clean('sotuvchi: bosh')
+        expect(page.get_by_role('button', name='Yukdan oldim')).to_have_count(0)
+        for path in ['reports', 'loads', 'journal', 'audit', 'staff', 'supply', 'suppliers']:
+            page.goto(URL + '#/' + path); expect(page.locator('.top b', has_text='Bosh panel')).to_be_visible()
+        for path in ['sales', 'clients', 'debts', 'expenses', 'stock', 'products', 'saw', 'settings']:
+            page.goto(URL + '#/' + path); time.sleep(0.4); clean(f'sotuvchi: {path}')
+        page.goto(URL + '#/sales/new')
+        page.locator('.cat-tile', has_text='Strapila 50×150').click()
+        fill_num(page, 'Narx, 1 dona', '400 000')
+        expect(page.get_by_text(re.compile(r'Strapila 50×150: narxni faqat tushirish mumkin'))).to_be_visible()
+        fill_num(page, 'Narx, 1 dona', '100 000')
+        expect(page.get_by_text('Strapila 50×150: bu narxda sotib bo‘lmaydi, tannarxdan past')).to_be_visible()
+        clean('sotuvchi: sotuv (tannarx ko‘rinmaydi)')
+        fill_num(page, 'Narx, 1 dona', '350 000')
+        page.get_by_role('button', name='To‘liq naqd').click()
+        page.get_by_role('button', name='Sotuvni yakunlash').click(); toast_has(page, 'Sotuv saqlandi')
+        expect(page.locator('section.receipt')).to_contain_text('Sotuvchi: Jasur')
+        clean('sotuvchi: chek')
+        page.get_by_role('button', name=re.compile('Qaytarish')).click()
+        page.locator('.stepper button[aria-label="Ko‘paytirish"]').first.click()
+        page.get_by_role('button', name='Qaytarishni saqlash').click(); toast_has(page, 'Qaytarish saqlandi')
+        shot(page, 'ssenariy-11-seller')
+        step('ssenariy: sotuvchi — telefondan kirdi, foyda/tannarx hech qayerda yo‘q, taqiqlangan bo‘limlar yopiq, narx faqat tushadi va tannarxdan past emas, chek va qaytarish ishlaydi')
         b.close()
 
 for vp, tag in [] if os.environ.get('ONLY') else [({'width': 390, 'height': 844}, 'mob'), ({'width': 1440, 'height': 900}, 'desk')]:
