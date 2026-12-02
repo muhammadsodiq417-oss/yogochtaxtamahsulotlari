@@ -14,6 +14,7 @@ import { isGoods, fmtQ, fmtKg, weightOf } from '../lib/units';
 import { fmtDateTime, fmtRel, rangeOf } from '../lib/dates';
 import { go, route, back } from '../ui/router';
 import { raw, Raw } from '../lib/words';
+import { LotWarnings } from '../ui/lotWarn';
 
 type U = 'm3' | 'metr' | 'dona';
 const show = (u: U, dona: number, piece: number, l: number) => u === 'm3' ? fmtVol(dona * piece) : u === 'metr' ? fmtLen(dona * l) : fmtInt(dona) + ' dona';
@@ -55,6 +56,7 @@ export function StockPage() {
           {lows.map((x) => <span key={x.product.id}>{x.product.name}: <b>{fmtQ(x.product, x.left)}</b> qoldi (chegara {fmtQ(x.product, x.min)})</span>)}
         </div>
       )}
+      <LotWarnings />
       {cats.length > 1 && <Seg value={catF} onChange={setCatF} options={[['', 'Hammasi'], ...cats.map((c) => [c, c] as [string, string])]} label="Kategoriya" />}
       {(wood.length > 0 || !goods.length) && (
         <section class="stack" style="gap:8px">

@@ -18,6 +18,9 @@ import { fmtDateTime, startOfMonth } from '../lib/dates';
 import { rate } from '../ui/hooks';
 import { ListEditor } from './settings';
 import type { Product } from '../data/types';
+import { PIcon } from './sales';
+import { LotWarnings } from '../ui/lotWarn';
+import { lotState, lotPrice, lotUnitCost } from '../domain/lots';
 
 export function ProductsPage() {
   const id = route.value.parts[1];
@@ -25,8 +28,9 @@ export function ProductsPage() {
   return <ProductList />;
 }
 
-const sawPayTxt = (p: Product) => (p.sawPay?.rate ? `arrachiga ${fmtUZS(p.sawPay.rate)} / ${p.sawPay.unit === 'm3' ? 'm³' : p.sawPay.unit}` : 'arrachi haqi belgilanmagan');
-const sizeTxt = (p: Product) => (isGoods(p) ? `birligi: ${unitOf(p)}${gramPerUnit(p) && p.gunit !== 'kg' && p.gunit !== 'tonna' ? `, 1 ${unitOf(p)} = ${fmtKg(gramPerUnit(p))}` : ''}` : `${p.t}×${p.w}×${p.l} mm${p.species ? ', ' + p.species : ''}`);
+const payUnit = (u: string) => (u === 'm3' ? 'm³' : u === 'metr' ? '1 metr' : u);
+const sawPayTxt = (p: Product) => (p.sawPay?.rate ? `arrachiga ${fmtUZS(p.sawPay.rate)} / ${payUnit(p.sawPay.unit)}` : 'arrachi haqi belgilanmagan');
+const sizeTxt = (p: Product) => (isGoods(p) ? `${p.spec ? p.spec + ', ' : ''}birligi: ${unitOf(p)}${gramPerUnit(p) && p.gunit !== 'kg' && p.gunit !== 'tonna' ? `, 1 ${unitOf(p)} = ${fmtKg(gramPerUnit(p))}` : ''}` : `${p.t}×${p.w}×${p.l} mm${p.species ? ', ' + p.species : ''}`);
 
 function ProductList() {
   const r = role.value;
@@ -41,12 +45,14 @@ function ProductList() {
   const lows = new Set(lowStock(d, stock).map((x) => x.product.id));
   const all = d.products.filter((p) => !p.del && !p.void);
   const ql = q.trim().toLowerCase();
-  const list = all.filter((p) => (hidden ? p.active === false : p.active !== false) && (!kind || (kind === 'goods') === isGoods(p)) && (!cat || (p.cat || 'Boshqa') === cat) && (!ql || p.name.toLowerCase().includes(ql) || (p.cat || '').toLowerCase().includes(ql)));
+  const list = all.filter((p) => (hidden ? p.active === false : p.active !== false) && (!kind || (kind === 'goods') === isGoods(p)) && (!cat || (p.cat || 'Boshqa') === cat) && (!ql || `${p.name} ${p.spec || ''} ${p.cat || ''}`.toLowerCase().includes(ql)));
   const cats = [...new Set(all.filter((p) => p.active !== false).map((p) => p.cat || 'Boshqa'))];
   const groups = new Map<string, Product[]>();
   for (const p of list.slice().sort((a, b) => a.name.localeCompare(b.name))) { const k = p.cat || 'Boshqa'; groups.set(k, [...(groups.get(k) || []), p]); }
   const nWood = all.filter((p) => p.active !== false && !isGoods(p)).length, nGoods = all.filter((p) => p.active !== false && isGoods(p)).length;
   const nHidden = all.filter((p) => p.active === false).length;
+  const ls = lotState(d);
+  const multi = new Map([...ls.lots.entries()].map(([pid, a]) => [pid, a.filter((l) => l.qty > 0).length] as [string, number]).filter(([, n]) => n > 1));
   const avgCost = (p: Product) => { if (!cg) return 0; const v = cg.prodValue.get(p.id) || 0, qy = cg.prodQty.get(p.id) || 0; return qy > 0 ? (isGoods(p) ? mulDivRound(v, 1000, qy) : Math.round(v / qy)) : 0; };
   return (
     <Shell title="Mahsulotlar" sub={`${nWood + nGoods} xil: yog‘och mahsuloti ${nWood}, qurilish mollari ${nGoods}`}
@@ -65,8 +71,8 @@ function ProductList() {
               const st = stock.get(p.id)?.dona || 0;
               return (
                 <tr key={p.id} style="cursor:pointer" onClick={() => go('products/' + p.id)}>
-                  <td><b>{p.name}</b>{lows.has(p.id) && <span class="chip debt" style="margin-left:6px;height:22px">kam qoldi</span>}
-                    <div class="small muted">{isGoods(p) ? 'Tovar' : 'Yog‘och'} · {sizeTxt(p)}{!isGoods(p) ? ` · ${sawPayTxt(p)}` : ''}</div></td>
+                  <td><div class="row" style="gap:10px;flex-wrap:nowrap;align-items:flex-start"><PIcon p={p} size={16} /><div style="min-width:0"><b>{p.name}</b>{lows.has(p.id) && <span class="chip debt" style="margin-left:6px;height:22px">kam qoldi</span>}{multi.has(p.id) && <span class="lot-tag" style="margin-left:6px">{multi.get(p.id)} partiya</span>}
+                    <div class="small muted">{isGoods(p) ? 'Qurilish mollari' : 'Yog‘och'}, {sizeTxt(p)}{!isGoods(p) ? `, ${sawPayTxt(p)}` : ''}</div></div></div></td>
                   <td class="r nowrap">{fmtAmt(p.cur, p.price)} / {isGoods(p) ? unitOf(p) : p.unit === 'm3' ? 'm³' : p.unit}</td>
                   {boss && <td class="r desk nowrap">{avgCost(p) ? `${fmtUZS(avgCost(p))} / ${unitOf(p)}` : p.cost ? `${fmtAmt(p.cur, p.cost)} / ${unitOf(p)}` : '—'}</td>}
                   <td class="r nowrap"><b>{fmtQ(p, st)}</b>{!isGoods(p) && st > 0 && <div class="small muted">{fmtVol(st * productPiece(p))}</div>}</td>
@@ -101,10 +107,12 @@ function ProductView({ id }: { id: string }) {
   const monthSum = sum(sales.filter((x) => x.s.at >= m0).map((x) => convert(x.it.sum, x.s.cur, 'UZS', x.s.rate100 || rr)));
   const rcpts = live(d.receipts).flatMap((rc) => rc.items.filter((it) => it.productId === id).map((it) => ({ rc, it }))).reverse();
   const showCosts = boss || r === 'omborchi';
+  const lots = showCosts ? lotState(d).lots.get(id) || [] : [];
   const toggle = async () => { await update('products', id, { active: p.active === false }); await logEvent('tahrir', `${p.name}: ${p.active === false ? 'qaytarildi' : 'yashirildi'}`); toast(p.active === false ? 'Qaytarildi' : 'Yashirildi'); };
   return (
     <Shell title={p.name} sub={`${p.cat || 'Boshqa'} · ${g ? 'Qurilish mollari (tovar)' : 'Yog‘och mahsuloti'}`} actions={<button class="icon-btn" aria-label="Orqaga" onClick={() => back('products')}><Icon name="chevL" /></button>}>
       {p.active === false && <div class="alert">Yashirilgan: sotuv va kirim ro‘yxatida ko‘rinmaydi.</div>}
+      <LotWarnings productId={id} />
       <div class="figs">
         <div class="fig"><span class="l">Qoldiq</span><span class={'b' + (p.min && left <= p.min ? ' debt' : '')}>{fmtQ(p, left)}</span><span class="n">{g ? (weightOf(p, Math.max(0, left)) ? fmtKg(weightOf(p, Math.max(0, left))) : '') : fmtVol(left * productPiece(p))}{p.min ? ` · chegara ${fmtQ(p, p.min)}` : ''}</span></div>
         <div class="fig"><span class="l">Sotuv narxi</span><span class="b">{fmtAmt(p.cur, p.price)}</span><span class="n">1 {g ? unitOf(p) : p.unit === 'm3' ? 'm³' : p.unit} uchun</span></div>
@@ -121,6 +129,7 @@ function ProductView({ id }: { id: string }) {
         <section class="stack" style="gap:0">
           <h2 style="font-size:17px;margin-bottom:6px">Ma’lumot</h2>
           <Kv k="Kategoriya" v={p.cat || 'Boshqa'} />
+          {p.spec && <Kv k="Belgisi" v={p.spec} />}
           {g ? <>
             <Kv k="O‘lchov birligi" v={unitOf(p)} />
             {gramPerUnit(p) ? <Kv k={`1 ${unitOf(p)} og‘irligi`} v={fmtKg(gramPerUnit(p))} /> : null}
@@ -131,11 +140,21 @@ function ProductView({ id }: { id: string }) {
             <Kv k="1 dona uzunligi" v={fmtLen(p.l)} />
             {p.species && <Kv k="Yog‘och turi" v={p.species} />}
             {p.gram ? <Kv k="1 dona og‘irligi" v={fmtKg(p.gram)} /> : null}
-            <Kv k="Arrachi haqi" v={p.sawPay?.rate ? `${fmtUZS(p.sawPay.rate)} / ${p.sawPay.unit === 'm3' ? 'm³' : p.sawPay.unit}` : 'belgilanmagan'} />
+            <Kv k="Arrachi haqi" v={p.sawPay?.rate ? `${fmtUZS(p.sawPay.rate)} / ${payUnit(p.sawPay.unit)}${p.sawPay.unit === 'metr' ? ` (1 dona ${fmtUZS(Math.round((p.sawPay.rate * p.l) / 1000))})` : ''}` : 'belgilanmagan'} />
           </>}
           <Kv k="Kam qolish chegarasi" v={p.min ? fmtQ(p, p.min) : '—'} />
           {st && <Kv k="Jami kirim / sotildi" v={`${fmtQ(p, st.inDona)} / ${fmtQ(p, st.soldDona)}`} />}
         </section>
+        {showCosts && lots.length > 0 && (
+          <section class="stack" style="gap:6px">
+            <h2 style="font-size:17px">Partiyalar (tannarx bo‘yicha)</h2>
+            <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Partiya</th><th class="r">Kirdi</th><th class="r">Qoldi</th><th class="r">Tannarx</th><th class="r">Sotuv narxi</th></tr></thead>
+              <tbody>{lots.slice().reverse().slice(0, 8).map((l) => { const lv = lots.filter((x) => x.qty > 0); const newest = lv[lv.length - 1]?.id === l.id; return (
+                <tr key={l.id} class={l.qty > 0 ? '' : 'muted'}><td><b>{l.no}-partiya</b><div class="small muted">{fmtDateTime(l.at)}</div></td><td class="r">{fmtQ(p, l.inQty)}</td><td class="r">{l.qty > 0 ? <b>{fmtQ(p, l.qty)}</b> : 'tugagan'}</td><td class="r nowrap">{fmtUZS(lotUnitCost(l, g))} / {unitOf(p)}</td><td class="r nowrap">{l.qty > 0 ? fmtAmt(p.cur, lotPrice(p, l, newest)) : '—'}</td></tr>
+              ); })}</tbody></table></div>
+            <span class="small muted">Yangi kirim tannarxi oldingisidan 0,5% dan ko‘p farq qilsa, alohida partiya ochiladi. Sotuvda avval eski partiya sarflanadi.</span>
+          </section>
+        )}
         {showCosts && (
           <section class="stack" style="gap:6px">
             <h2 style="font-size:17px">Kirimlar (ta’minotdan)</h2>

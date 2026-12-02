@@ -21,6 +21,7 @@ import { fmtDateTime } from '../lib/dates';
 import { fmtAmt } from '../lib/num';
 import { raw, Raw } from '../lib/words';
 import { fmtQ } from '../lib/units';
+import { LotWarnings } from '../ui/lotWarn';
 
 const volFmt = (v: number) => fmtVol(v);
 
@@ -268,6 +269,7 @@ function ControlPanel({ day, dEnd }: { day: number; dEnd: number }) {
   const inv = inventoryValue(d);
   const bk = lastBackup.value;
   const bkOk = bk && Date.now() - bk.at < 2 * DAY;
+  const lows = lowStock(d);
   const latest = st.open.slice().sort((a, b) => (a.severity === 'critical' ? -1 : 1) - (b.severity === 'critical' ? -1 : 1) || b.seenAt - a.seenAt).slice(0, 3);
   return (
     <section class="stack" style="gap:10px">
@@ -278,6 +280,8 @@ function ControlPanel({ day, dEnd }: { day: number; dEnd: number }) {
         <Icon name="chevR" size={18} />
       </button>
       {latest.length > 0 && <div class="list">{latest.map((i) => <div key={i.id} class="kv"><span class={i.severity === 'critical' ? 'debt' : ''}>{i.title}</span><span class="small muted" style="font-weight:400">{i.diff || ''}</span></div>)}</div>}
+      <LotWarnings compact />
+      {lows.length > 0 && <button class="alert warn row" style="cursor:pointer;text-align:left;gap:10px;border:0;font:inherit;color:inherit" onClick={() => go('stock')}><Icon name="warn" size={18} /><span class="grow">Kam qolgan: {lows.slice(0, 6).map((x) => `${x.product.name} (${fmtQ(x.product, x.left)})`).join(', ')}{lows.length > 6 ? ` va yana ${lows.length - 6} ta` : ''}</span><Icon name="chevR" size={18} /></button>}
       <div class="figs">
         <div class="fig"><span class="l">Tushum</span><span class="b">{fmtUZS(p.revenue)}</span><span class="n">yalpi foyda {fmtUZS(p.gross)}</span></div>
         <div class="fig"><span class="l">Harajat + ish haqi</span><span class="b">{fmtUZS(p.expenses + p.payroll)}</span><span class="n">soliq {fmtUZS(p.tax)}</span></div>

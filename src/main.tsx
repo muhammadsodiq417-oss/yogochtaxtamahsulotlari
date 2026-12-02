@@ -30,7 +30,6 @@ import { ReportsPage } from './pages/reports';
 import { JournalPage } from './pages/journal';
 import { SettingsPage } from './pages/settings';
 import { AuditPage } from './pages/audit';
-import { PanelPage } from './pages/panel';
 import { ProductsPage } from './pages/products';
 import { SupplyPage } from './pages/supply';
 import { startAutoAudit } from './data/auditRunner';
@@ -60,7 +59,6 @@ function Router() {
     case 'journal': return <JournalPage />;
     case 'settings': return <SettingsPage />;
     case 'audit': return <AuditPage />;
-    case 'panel': return <PanelPage />;
     case 'products': return <ProductsPage />;
     case 'supply': return <SupplyPage />;
     default: return <Home />;
@@ -78,7 +76,7 @@ function App() {
     if (ph === 'app' && !started) {
       started = true;
       startResetWatch();
-      if (role.value === 'egasi') setTimeout(() => { void resumeServerCleanup(); }, 8000);
+      if (role.value === 'egasi' || role.value === 'dasturchi') setTimeout(() => { void resumeServerCleanup(); }, 8000);
       if (isBoss(role.value)) { void autoBackup().catch(() => {}); void startAutoAudit(); startReportReminder(); }
       void loadBackupInfo();
     }

@@ -18,7 +18,6 @@ import { isBoss } from '../data/perm';
 interface NavItem { page: Page; label: string; icon: string; path: string }
 const GROUPS: { title: string; items: NavItem[] }[] = [
   { title: 'Ishlab chiqarish', items: [
-    { page: 'panel', label: 'Admin panel', icon: 'report', path: 'panel' },
     { page: 'home', label: 'Bosh panel', icon: 'home', path: 'home' },
     { page: 'loads', label: 'Yuk qabul', icon: 'truck', path: 'loads' },
     { page: 'saw', label: 'Arra sexi', icon: 'saw', path: 'saw' },
@@ -67,7 +66,7 @@ function SyncDot() {
 
 export function RateChip() {
   const r = rate.value;
-  const boss = role.value === 'egasi' || role.value === 'menejer';
+  const boss = isBoss(role.value);
   return (
     <button class={'rate-chip' + (r ? '' : ' missing')} onClick={() => boss && openDialog('rate')} aria-label="Dollar kursi" disabled={!boss && !!r}>
       {r ? <>1 $ = {fmtRate(r)}</> : 'Kurs yo‘q'}{boss && <Icon name="edit" size={14} />}
@@ -161,12 +160,12 @@ export const navGo = go;
 /** Sinov rejimi: haqiqiy ish boshlanmaguncha hamma sahifada ko‘rinadi */
 export function TestBanner() {
   if ((settings.value.liveAt || 0) > 0) return null;
-  const egasi = role.value === 'egasi';
+  const manage = role.value === 'egasi' || role.value === 'dasturchi';
   return (
     <div class="test-banner no-print" role="note">
       <b>SINOV REJIMI</b>
-      <span class="grow">Bemalol sinab ko‘ring. Haqiqiy ish boshlanganda bu ma’lumotlar o‘chiriladi.</span>
-      {egasi && <a href="#/settings?tab=test" class="btn sm">Boshqarish</a>}
+      <span class="grow">Bemalol sinab ko‘ring. Qayta ishga tushirilganda bu ma’lumotlar o‘chiriladi.</span>
+      {manage && <a href="#/settings?tab=test" class="btn sm">Boshqarish</a>}
     </div>
   );
 }

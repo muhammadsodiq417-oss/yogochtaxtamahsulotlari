@@ -120,4 +120,24 @@ describe.runIf(process.env.RULES)('Firestore qoidalari', () => {
     await assertFails(updateDoc(doc(as('owner1'), 'settings/main'), { liveAt: 0, v: now + 3, dev: 'd1', sv: serverTimestamp() }));
     await assertSucceeds(updateDoc(doc(as('owner1'), 'settings/main'), { brandName: 'Y', v: now + 4, dev: 'd1', sv: serverTimestamp() }));
   });
+  it('dasturchi: qayta ishga tushirishni har doim qila oladi (haqiqiy ishdan keyin ham), foydalanuvchi ocha olmaydi', async () => {
+    const T = now + 1000;
+    await env.withSecurityRulesDisabled(async (c) => {
+      const db = c.firestore();
+      await setDoc(doc(db, 'settings/main'), { id: 'main', at: now, v: now, by: 'owner1', dev: 'd1', brandName: 'X', resetAt: T, liveAt: T });
+      await setDoc(doc(db, 'users/dev1'), { id: 'dev1', name: 'd', login: 'd', role: 'dasturchi', active: true, at: now, v: now, by: 'owner1', dev: 'd1' });
+      await setDoc(doc(db, 'devices/dev1_d1'), { id: 'dev1_d1', uid: 'dev1', devId: 'd1', ok: true, at: now, v: now, by: 'dev1', dev: 'd1' });
+      await setDoc(doc(db, 'sales/a'), { id: 'a', at: now, v: now, ct: T + 10, by: 'seller1', dev: 'd1', total: 1 });
+    });
+    // egasi haqiqiy ishdan keyin qayta ishga tushira olmaydi
+    await assertFails(updateDoc(doc(as('owner1'), 'settings/main'), { resetAt: T + 50, liveAt: T + 50, v: now + 1, dev: 'd1', sv: serverTimestamp() }));
+    await assertFails(deleteDoc(doc(as('dev1'), 'sales/a')));        // hali qayta ishga tushirilmagan: yozuv yangi
+    // dasturchi — har doim (sinov rejimiga qaytarish ham)
+    await assertSucceeds(updateDoc(doc(as('dev1'), 'settings/main'), { resetAt: T + 50, liveAt: 0, v: now + 2, dev: 'd1', sv: serverTimestamp() }));
+    await assertSucceeds(deleteDoc(doc(as('dev1'), 'sales/a')));     // qayta ishga tushirishdan oldingi yozuv o‘chadi
+    await assertSucceeds(getDocs(collection(as('dev1'), 'sales')));
+    await assertFails(setDoc(doc(as('dev1'), 'users/x1'), { id: 'x1', name: 'x', login: 'x', role: 'sotuvchi', active: true, at: now, v: now, by: 'dev1', dev: 'd1', sv: serverTimestamp() }));
+    await assertFails(setDoc(doc(as('seller1'), 'standards/s1'), { ...base('s1', 'seller1'), name: 'x', l: 0, w: 0, t: 0, outs: [], active: true }));
+    await assertSucceeds(setDoc(doc(as('sawyer1'), 'standards/s2'), { ...base('s2', 'sawyer1'), name: 'x', l: 6000, w: 150, t: 150, outs: [], active: true }));
+  });
 });

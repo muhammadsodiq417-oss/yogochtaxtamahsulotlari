@@ -1,7 +1,9 @@
 import type { Col, Role } from './types';
 
-const ALL: Role[] = ['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi'];
-const BOSS: Role[] = ['egasi', 'menejer'];
+/* Dasturchi: egasi bergan hisob. Hamma narsani ko‘radi va egasi/menejer kabi yozadi,
+   qo‘shimcha — dasturni istalgan payt qayta ishga tushira oladi (egasi faqat bir marta). */
+const ALL: Role[] = ['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi', 'dasturchi'];
+const BOSS: Role[] = ['egasi', 'menejer', 'dasturchi'];
 
 /** Kim o‘qiy oladi */
 export const READ: Record<Col, Role[]> = {
@@ -20,7 +22,7 @@ export const READ: Record<Col, Role[]> = {
   attendance: ['egasi', 'menejer', 'omborchi'],
   salaryPays: BOSS,
   transfers: BOSS, cashCounts: BOSS, audits: BOSS, issues: BOSS,
-  recipes: ALL, orders: ALL
+  recipes: ALL, orders: ALL, standards: ALL
 };
 
 /** Kim yangi yozuv qo‘sha oladi */
@@ -43,19 +45,24 @@ export const WRITE: Record<Col, Role[]> = {
   salaryPays: BOSS,
   transfers: BOSS, cashCounts: BOSS, audits: BOSS, issues: BOSS,
   // Andoza va buyruqni faqat egasi/menejer beradi; arrachi o‘qiydi va buyruq bo‘yicha partiya ochadi
-  recipes: BOSS, orders: BOSS
+  recipes: BOSS, orders: BOSS,
+  // Kesish standartini admin ham, arrachi ham yozadi (keyin tanlanadi)
+  standards: ['egasi', 'menejer', 'dasturchi', 'arrachi', 'omborchi']
 };
+// Egasi yoza oladigan har joyda dasturchi ham (foydalanuvchilar bundan mustasno — ularni faqat egasi beradi)
+for (const t of [READ, WRITE]) for (const c of Object.keys(t) as Col[]) if (c !== 'users' && t[c].includes('egasi') && !t[c].includes('dasturchi')) t[c] = [...t[c], 'dasturchi'];
 
 /** Yozilgandan keyin o‘zgartirish mumkin bo‘lgan (ma'lumotnoma va holatli) to‘plamlar */
-export const MUTABLE: Col[] = ['settings', 'products', 'machines', 'suppliers', 'clients', 'employees', 'batches', 'users', 'devices', 'attendance', 'audits', 'issues', 'recipes', 'orders'];
+export const MUTABLE: Col[] = ['settings', 'products', 'machines', 'suppliers', 'clients', 'employees', 'batches', 'users', 'devices', 'attendance', 'audits', 'issues', 'recipes', 'orders', 'standards'];
 
 export const can = (role: Role | undefined, col: Col, kind: 'read' | 'write' = 'write') => !!role && (kind === 'read' ? READ : WRITE)[col].includes(role);
-export const isBoss = (role?: Role) => role === 'egasi' || role === 'menejer';
+export const isBoss = (role?: Role) => role === 'egasi' || role === 'menejer' || role === 'dasturchi';
+/** Dasturni qayta ishga tushira oladimi: egasi — haqiqiy ish boshlanmaguncha (bir marta), dasturchi — har doim */
+export const canRestart = (role: Role | undefined, live: boolean) => role === 'dasturchi' || (role === 'egasi' && !live);
 
 /** Bo‘limlarga kirish huquqi (menyu uchun) */
-export type Page = 'panel' | 'products' | 'supply' | 'home' | 'loads' | 'saw' | 'stock' | 'sales' | 'returns' | 'clients' | 'suppliers' | 'debts' | 'expenses' | 'staff' | 'reports' | 'journal' | 'settings' | 'audit' | 'cash';
+export type Page = 'products' | 'supply' | 'home' | 'loads' | 'saw' | 'stock' | 'sales' | 'returns' | 'clients' | 'suppliers' | 'debts' | 'expenses' | 'staff' | 'reports' | 'journal' | 'settings' | 'audit' | 'cash';
 export const PAGE_ROLES: Record<Page, Role[]> = {
-  panel: BOSS,
   products: ['egasi', 'menejer', 'omborchi', 'sotuvchi'],
   supply: ['egasi', 'menejer', 'omborchi'],
   home: ALL,
@@ -75,4 +82,4 @@ export const PAGE_ROLES: Record<Page, Role[]> = {
   audit: BOSS,
   cash: BOSS
 };
-export const canPage = (role: Role | undefined, p: Page) => !!role && PAGE_ROLES[p].includes(role);
+export const canPage = (role: Role | undefined, p: Page) => !!role && (role === 'dasturchi' || (PAGE_ROLES[p] || []).includes(role));

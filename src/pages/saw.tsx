@@ -9,9 +9,11 @@ import { can, isBoss } from '../data/perm';
 import { maps, activeMachines, activeEmployees, activeProducts } from '../ui/hooks';
 import { openDialog } from '../ui/dialog';
 import { batchStats, live, hourly, payroll, orderStats, visibleOrders, rawLabel, sawFlow, outLines, perPiece, type OrderStat } from '../domain/calc';
-import { fmtVol, fmtUZS, fmtScaled, fmtInt, fmtLen, mulDivRound, sum } from '../lib/num';
+import { fmtVol, fmtUZS, fmtScaled, fmtInt, fmtLen, mulDivRound, sum, pct as pctTxt } from '../lib/num';
 import { startOfDay, DAY, fmtRel, durationText, fmtTime, startOfMonth } from '../lib/dates';
 import { raw, Raw } from '../lib/words';
+import { stdReport, stdInText, stdPay, stdPiece, stdOutVol } from '../domain/standards';
+import type { Standard } from '../data/types';
 
 const pct = (a: number, b: number) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0);
 
@@ -71,6 +73,56 @@ function OrderCard({ s }: { s: OrderStat }) {
   );
 }
 
+/** Kesish standartlari va "bitta yog‘ochdan nima chiqdi" hisoboti */
+function Standards({ period, setPeriod }: { period: 'day' | 'week' | 'month'; setPeriod: (v: 'day' | 'week' | 'month') => void }) {
+  const r = role.value;
+  const d = db.value;
+  const pm = maps.value.products;
+  const stds = live(d.standards).filter((x) => x.active).sort((a, b) => a.name.localeCompare(b.name));
+  const day = startOfDay(Date.now());
+  const from = period === 'day' ? day : period === 'week' ? day - 6 * DAY : startOfMonth(Date.now());
+  const rep = new Map(stdReport(d, from, Date.now()).map((x) => [x.std.id, x]));
+  const edit = can(r, 'standards');
+  const archive = async (s: Standard) => {
+    if (!(await ask({ title: 'Standartni olib tashlash', text: `“${s.name}” ro‘yxatdan olinadi. Avvalgi arralash yozuvlari va hisobotlar o‘zgarmaydi.`, ok: 'Olib tashlash', danger: true }))) return;
+    await update('standards', s.id, { active: false }); await logEvent('standart', `Standart olib tashlandi: ${s.name}`); toast('Olib tashlandi');
+  };
+  return (
+    <section class="stack" style="gap:8px">
+      <div class="sec-h"><h2>Bitta yog‘ochdan nima chiqadi</h2>
+        <div class="row" style="gap:6px"><Seg small value={period} onChange={setPeriod} label="Davr" options={[['day', 'Bugun'], ['week', '7 kun'], ['month', 'Shu oy']]} />{edit && <button class="btn sm ghost" onClick={() => openDialog('standard')}><Icon name="plus" size={16} />Standart</button>}</div></div>
+      {stds.length ? (
+        <div class="cols" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:12px">
+          {stds.map((s) => {
+            const x = rep.get(s.id);
+            const inV = stdPiece(s), outV = stdOutVol(s, pm), pay = stdPay(s, pm);
+            return (
+              <article key={s.id} class="panel stack" style="gap:8px" aria-label={`Standart ${s.name}`}>
+                <div class="row between" style="gap:8px;flex-wrap:nowrap"><b style="min-width:0;overflow:hidden;text-overflow:ellipsis">{s.name}</b>{x ? <span class="chip saw">{fmtInt(x.inCount)} dona</span> : <span class="chip neutral">bu davrda yo‘q</span>}</div>
+                <div class="io io-in"><span class="small muted">1 dona yog‘och</span><b>{stdInText(s)}</b></div>
+                <div class="io io-out stack" style="gap:2px">
+                  <span class="small muted">Chiqadi{x ? `: standart / shu davrda 1 donadan` : ''}</span>
+                  {(x ? x.outs : s.outs.map((o) => ({ productId: o.productId, perPlan: o.n, perFact: 0, plan: 0, fact: 0 }))).map((o) => (
+                    <div key={o.productId} class="row between" style="gap:8px;flex-wrap:nowrap">
+                      <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{pm.get(o.productId)?.name || '—'}</span>
+                      <span class="nowrap"><b>{o.perPlan}</b> dona{x ? <> / <b class={o.perFact < o.perPlan ? 'debt' : ''}>{String(o.perFact).replace('.', ',')}</b></> : ''}</span>
+                    </div>
+                  ))}
+                </div>
+                <span class="small muted">{inV ? `Chiqim ${pctTxt(outV, inV)}%. ` : ''}Arrachi haqi: {pay ? `${fmtUZS(pay)} / 1 dona yog‘och` : 'belgilanmagan'}</span>
+                {x && <span class="small">Shu davrda: {fmtInt(x.inCount)} dona ({fmtVol(x.inVol, 3)}) → {x.outs.filter((o) => o.fact).map((o) => `${fmtInt(o.fact)} ${(pm.get(o.productId)?.name || '').split(' ')[0]}`).join(', ') || 'mahsulot kiritilmagan'}{x.outs.some((o) => o.fact !== o.plan) ? ` (reja ${x.outs.map((o) => fmtInt(o.plan)).join(' / ')})` : ''}, chiqim {String(Math.round(x.yieldPct * 1000) / 10).replace('.', ',')}%</span>}
+                {edit && <div class="row" style="gap:6px"><button class="btn sm" onClick={() => openDialog('cut', { stdId: s.id })}><Icon name="plank" size={16} />Arraladim</button><button class="btn sm ghost" onClick={() => openDialog('standard', { id: s.id })}>Tahrirlash</button>{isBoss(r) && <button class="btn sm ghost danger" onClick={() => archive(s)}>Olib tashlash</button>}</div>}
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <Empty title="Kesish standarti yo‘q" text="Bir marta yozing: 1 dona yog‘och (masalan 6 m, 15×15 sm) nechta mahsulotga bo‘linadi. Keyin har safar ro‘yxatdan tanlanadi va hisobot shu yerda chiqadi." action={edit && <button class="btn pri" onClick={() => openDialog('standard')}>Standart yozish</button>} />
+      )}
+    </section>
+  );
+}
+
 export function SawPage() {
   const r = role.value;
   const me = session.value!;
@@ -103,6 +155,7 @@ export function SawPage() {
   const from = period === 'day' ? day : period === 'week' ? day - 6 * DAY : startOfMonth(Date.now());
   const flow = sawFlow(d, from, Date.now());
   const pm = maps.value.products;
+  const canCut = can(r, 'batches') && can(r, 'outputs');
   const voidBatch = async (id: string) => {
     if (live(d.outputs).some((o) => o.batchId === id)) { toast('Bu partiyadan mahsulot kiritilgan. Avval o‘sha yozuvlarni bekor qiling.', true); return; }
     const reason = await ask({ title: 'Partiyani bekor qilish', text: `${Raw()} omborga qaytadi. Yozuv jurnalda qoladi.`, input: 'Sababi', ok: 'Bekor qilish', danger: true });
@@ -113,10 +166,14 @@ export function SawPage() {
   return (
     <Shell title="Arra sexi" sub={`Bugun: ${fmtVol(todayLogs)} ${raw()} berildi, ${fmtVol(todayOut)} tayyor`}>
       <div class="row">
-        {can(r, 'orders') && <button class="btn pri" onClick={() => openDialog('order')}><Icon name="journal" size={18} />Arrachiga buyruq</button>}
-        {can(r, 'batches') && <button class={'btn' + (can(r, 'orders') ? '' : ' pri')} onClick={() => openDialog('batch')}><Icon name="saw" size={18} />{Raw()}ni arraga berish</button>}
+        {canCut && <button class="btn pri" onClick={() => openDialog('cut')}><Icon name="plank" size={18} />Arraladim</button>}
+        {can(r, 'orders') && <button class="btn" onClick={() => openDialog('order')}><Icon name="journal" size={18} />Arrachiga buyruq</button>}
+        {can(r, 'batches') && <button class="btn" onClick={() => openDialog('batch')}><Icon name="saw" size={18} />{Raw()}ni arraga berish</button>}
         {can(r, 'outputs') && <button class="btn" onClick={() => openDialog('output')}><Icon name="out" size={18} />Tayyor mahsulot kiritish</button>}
       </div>
+      {canCut && <p class="small muted" style="margin:-4px 0 0">“Arraladim” — standart bo‘yicha bir qadamda: necha dona yog‘och arralangani kiritiladi, chiqqan mahsulot va ish haqi o‘zi hisoblanadi.</p>}
+
+      <Standards period={period} setPeriod={setPeriod} />
 
 
       {(myOrders.length > 0 || isBoss(r)) && (
@@ -209,7 +266,7 @@ export function SawPage() {
           <div class="sec-h"><h2>Yakunlangan partiyalar</h2></div>
           {shownDone.length ? shownDone.map((b) => {
             const st = bs.get(b.id)!;
-            return <div key={b.id} class="li" style="cursor:default"><span class="t">{maps.value.machines.get(b.machineId)?.name}: {rawLabel(maps.value.loads.get(b.loadId), b.rows)}, {b.count} dona {fmtVol(b.vol)}</span><span class="v">{Math.round(st.yieldPct * 1000) / 10}%</span><span class="s">{fmtRel(b.doneAt || b.at)}, mahsulot {fmtVol(st.outVol)}, otxod {fmtVol(st.waste)}{piece(b.id, b.count)}</span><span class="vs">chiqim</span></div>;
+            return <div key={b.id} class="li" style="cursor:default"><span class="t">{maps.value.machines.get(b.machineId)?.name}: {rawLabel(maps.value.loads.get(b.loadId), b.rows)}, {b.count} dona {fmtVol(b.vol)}</span><span class="v">{String(Math.round(st.yieldPct * 1000) / 10).replace('.', ',')}%</span><span class="s">{fmtRel(b.doneAt || b.at)}, mahsulot {fmtVol(st.outVol)}, otxod {fmtVol(st.waste)}{piece(b.id, b.count)}</span><span class="vs">chiqim</span></div>;
           }) : <Empty title="Hali yakunlangan partiya yo‘q" />}
           {more}
         </section>

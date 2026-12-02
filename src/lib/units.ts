@@ -7,7 +7,7 @@
    Shunda kasr xatosi bo‘lmaydi va ombor, tannarx, audit bir xil formulada ishlaydi. */
 import { fmtInt, fmtScaled, mulDivRound } from './num';
 
-export type GoodsUnit = 'dona' | 'kg' | 'tonna' | 'litr' | 'metr' | 'm2' | 'm3' | 'qop' | 'list' | 'pachka' | 'rulon' | 'quti' | 'banka' | 'komplekt' | 'juft';
+export type GoodsUnit = 'dona' | 'kg' | 'tonna' | 'litr' | 'metr' | 'm2' | 'm3' | 'qop' | 'list' | 'pachka' | 'rulon' | 'quti' | 'banka' | 'komplekt' | 'juft' | 'boshqa';
 
 /** id, ko‘rinishi, kasr xonasi (0 — faqat butun son) */
 export const GOODS_UNITS: { id: GoodsUnit; label: string; dec: number }[] = [
@@ -30,12 +30,15 @@ export const GOODS_UNITS: { id: GoodsUnit; label: string; dec: number }[] = [
 const U = new Map(GOODS_UNITS.map((u) => [u.id, u]));
 export const Q = 1000; // tovar: 1 birlik = 1000 asosiy
 
-interface P { kind?: 'wood' | 'goods'; gunit?: GoodsUnit; gram?: number }
+/** 'boshqa' — admin qo‘lda kiritgan birlik: nomi ulabel, kasr xonasi udec (Sozlamalardagi ro‘yxatdan tanlanadi) */
+interface P { kind?: 'wood' | 'goods'; gunit?: GoodsUnit; gram?: number; ulabel?: string; udec?: number }
 export const isGoods = (p?: P | null) => p?.kind === 'goods';
-/** Birlik nomi: "kg", "qop", yog‘ochda "dona" */
-export const unitOf = (p?: P | null) => (isGoods(p) ? U.get(p!.gunit || 'dona')?.label || 'dona' : 'dona');
+/** Birlik nomi: "kg", "qop", qo‘lda kiritilgan ("bog‘"), yog‘ochda "dona" */
+export const unitOf = (p?: P | null) => (!isGoods(p) ? 'dona' : p!.gunit === 'boshqa' ? (p!.ulabel || 'birlik') : U.get(p!.gunit || 'dona')?.label || 'dona');
 /** Kiritishda nechta kasr xonasi */
-export const decOf = (p?: P | null) => (isGoods(p) ? U.get(p!.gunit || 'dona')?.dec ?? 0 : 0);
+export const decOf = (p?: P | null) => (!isGoods(p) ? 0 : p!.gunit === 'boshqa' ? Math.min(3, Math.max(0, p!.udec ?? 0)) : U.get(p!.gunit || 'dona')?.dec ?? 0);
+/** Mahsulot nomi belgisi bilan: "Sement M400 · 50 kg" */
+export const fullName = (p?: { name: string; spec?: string } | null) => (p ? (p.spec ? `${p.name} · ${p.spec}` : p.name) : '');
 
 /** Asosiy miqdor → matn: "2,5 kg", "3 qop", "40 dona" */
 export function fmtQ(p: P | undefined | null, base: number, unit = true): string {

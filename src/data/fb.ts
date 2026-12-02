@@ -73,6 +73,11 @@ export async function oldIds(col: string, field: 'ct' | 'at', before: number): P
   const snap = await getDocs(query(collection(fs, col), where(field, '<', before)));
   return snap.docs.map((d) => d.id);
 }
+/** Serverdagi namuna yozuvlari (demo: true), "before" dan oldin kiritilganlari */
+export async function demoIds(col: string, before: number): Promise<string[]> {
+  const snap = await getDocs(query(collection(fs, col), where('demo', '==', true)));
+  return snap.docs.filter((d) => ((d.data().ct ?? d.data().at) || 0) < before).map((d) => d.id);
+}
 /** Sinov yozuvlarini serverdan o‘chirish (faqat egasi, faqat tozalash vaqtidan oldingilari — server qoidasi tekshiradi) */
 export async function deleteDocs(items: { col: string; id: string }[], onProgress?: (done: number) => void): Promise<{ ok: number; fail: number }> {
   let ok = 0, fail = 0, i = 0;

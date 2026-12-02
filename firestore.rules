@@ -18,13 +18,14 @@ service cloud.firestore {
       return request.resource.data.id == id && request.resource.data.id == resource.data.id && request.resource.data.by == resource.data.by
         && request.resource.data.sv == request.time && request.resource.data.v is number;
     }
-    // Sinov rejimi: egasi "tozalash" vaqtidan (resetAt) oldin yaratilgan yozuvlarnigina o‘chira oladi.
-    // Haqiqiy ish boshlangach (liveAt) resetAt va liveAt o‘zgarmaydi — keyin hech narsa o‘chirilmaydi.
+    // Qayta ishga tushirish: egasi yoki dasturchi "qayta ishga tushirish" vaqtidan (resetAt) oldin yaratilgan yozuvlarnigina o‘chira oladi.
+    // Egasi buni 1 marta qiladi (liveAt = 0 bo‘lganda); haqiqiy ish boshlangach (liveAt) faqat dasturchi o‘zgartira oladi.
     function resetAt() { return get(/databases/$(database)/documents/settings/main).data.get('resetAt', 0); }
-    function testDelete() { return hasRole(['egasi']) && resource.data.get('ct', 0) < resetAt(); }
+    function testDelete() { return hasRole(['egasi', 'dasturchi']) && resource.data.get('ct', 0) < resetAt(); }
     function resetGuard() {
       return (request.resource.data.get('resetAt', 0) == resource.data.get('resetAt', 0) && request.resource.data.get('liveAt', 0) == resource.data.get('liveAt', 0))
-        || (hasRole(['egasi']) && resource.data.get('liveAt', 0) == 0);
+        || (hasRole(['egasi']) && resource.data.get('liveAt', 0) == 0)
+        || hasRole(['dasturchi']);
     }
     // Moliyaviy yozuv o‘zgartirilmaydi: faqat sabab bilan bekor qilinadi
     function onlyVoid() {
@@ -64,159 +65,165 @@ service cloud.firestore {
     }
 
     match /settings/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi']);
-      allow create: if hasRole(['egasi', 'menejer']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer'])) && resetGuard();
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi'])) && resetGuard();
       allow delete: if false;
     }
     match /rates/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi']);
-      allow create: if hasRole(['egasi', 'menejer']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']) && onlyVoid());
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']) && onlyVoid());
       allow delete: if testDelete();
     }
     match /products/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi']);
-      allow create: if hasRole(['egasi', 'menejer']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']));
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']));
       allow delete: if testDelete();
     }
     match /machines/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi']);
-      allow create: if hasRole(['egasi', 'menejer']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']));
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']));
       allow delete: if testDelete();
     }
     match /suppliers/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'omborchi']);
-      allow create: if hasRole(['egasi', 'menejer', 'omborchi']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'omborchi']));
+      allow read: if hasRole(['egasi', 'menejer', 'omborchi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'omborchi', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'omborchi', 'dasturchi']));
       allow delete: if testDelete();
     }
     match /clients/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi']);
-      allow create: if hasRole(['egasi', 'menejer', 'sotuvchi']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'sotuvchi']));
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'sotuvchi', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'sotuvchi', 'dasturchi']));
       allow delete: if testDelete();
     }
     match /employees/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi']);
-      allow create: if hasRole(['egasi', 'menejer']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']));
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']));
       allow delete: if testDelete();
     }
     match /loads/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'omborchi', 'arrachi']);
-      allow create: if hasRole(['egasi', 'menejer', 'omborchi']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']) && onlyVoid());
+      allow read: if hasRole(['egasi', 'menejer', 'omborchi', 'arrachi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'omborchi', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']) && onlyVoid());
       allow delete: if testDelete();
     }
     match /batches/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi']);
-      allow create: if hasRole(['egasi', 'menejer', 'omborchi', 'arrachi']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'omborchi', 'arrachi']));
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'omborchi', 'arrachi', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'omborchi', 'arrachi', 'dasturchi']));
       allow delete: if testDelete();
     }
     match /outputs/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi']);
-      allow create: if hasRole(['egasi', 'menejer', 'omborchi', 'arrachi']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']) && onlyVoid());
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'omborchi', 'arrachi', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']) && onlyVoid());
       allow delete: if testDelete();
     }
     match /sales/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi']);
-      allow create: if hasRole(['egasi', 'menejer', 'sotuvchi']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']) && onlyVoid());
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'sotuvchi', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']) && onlyVoid());
       allow delete: if testDelete();
     }
     match /returns/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi']);
-      allow create: if hasRole(['egasi', 'menejer', 'sotuvchi']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']) && onlyVoid());
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'sotuvchi', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']) && onlyVoid());
       allow delete: if testDelete();
     }
     match /receipts/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'omborchi', 'sotuvchi']);
-      allow create: if hasRole(['egasi', 'menejer', 'omborchi']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']) && onlyVoid());
+      allow read: if hasRole(['egasi', 'menejer', 'omborchi', 'sotuvchi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'omborchi', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']) && onlyVoid());
       allow delete: if testDelete();
     }
     match /clientPays/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi']);
-      allow create: if hasRole(['egasi', 'menejer', 'sotuvchi']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']) && onlyVoid());
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'sotuvchi', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']) && onlyVoid());
       allow delete: if testDelete();
     }
     match /supplierPays/{id} {
-      allow read: if hasRole(['egasi', 'menejer']);
-      allow create: if hasRole(['egasi', 'menejer']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']) && onlyVoid());
+      allow read: if hasRole(['egasi', 'menejer', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']) && onlyVoid());
       allow delete: if testDelete();
     }
     match /expenses/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi']);
-      allow create: if hasRole(['egasi', 'menejer', 'sotuvchi']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']) && onlyVoid());
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'sotuvchi', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']) && onlyVoid());
       allow delete: if testDelete();
     }
     match /attendance/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'omborchi']);
-      allow create: if hasRole(['egasi', 'menejer', 'omborchi']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'omborchi']));
+      allow read: if hasRole(['egasi', 'menejer', 'omborchi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'omborchi', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'omborchi', 'dasturchi']));
       allow delete: if testDelete();
     }
     match /salaryPays/{id} {
-      allow read: if hasRole(['egasi', 'menejer']);
-      allow create: if hasRole(['egasi', 'menejer']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']) && onlyVoid());
+      allow read: if hasRole(['egasi', 'menejer', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']) && onlyVoid());
       allow delete: if testDelete();
     }
     match /adjusts/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi']);
-      allow create: if hasRole(['egasi', 'menejer', 'omborchi']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']) && onlyVoid());
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'omborchi', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']) && onlyVoid());
       allow delete: if testDelete();
     }
     match /log/{id} {
-      allow read: if hasRole(['egasi', 'menejer']);
-      allow create: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']) && onlyVoid());
+      allow read: if hasRole(['egasi', 'menejer', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']) && onlyVoid());
       allow delete: if testDelete();
     }
     match /transfers/{id} {
-      allow read: if hasRole(['egasi', 'menejer']);
-      allow create: if hasRole(['egasi', 'menejer']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']) && onlyVoid());
+      allow read: if hasRole(['egasi', 'menejer', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']) && onlyVoid());
       allow delete: if testDelete();
     }
     match /cashCounts/{id} {
-      allow read: if hasRole(['egasi', 'menejer']);
-      allow create: if hasRole(['egasi', 'menejer']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']) && onlyVoid());
+      allow read: if hasRole(['egasi', 'menejer', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']) && onlyVoid());
       allow delete: if testDelete();
     }
     match /audits/{id} {
-      allow read: if hasRole(['egasi', 'menejer']);
-      allow create: if hasRole(['egasi', 'menejer']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']));
+      allow read: if hasRole(['egasi', 'menejer', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']));
       allow delete: if testDelete();
     }
     match /issues/{id} {
-      allow read: if hasRole(['egasi', 'menejer']);
-      allow create: if hasRole(['egasi', 'menejer']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']));
+      allow read: if hasRole(['egasi', 'menejer', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']));
       allow delete: if testDelete();
     }
     match /recipes/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi']);
-      allow create: if hasRole(['egasi', 'menejer']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']));
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']));
       allow delete: if testDelete();
     }
     match /orders/{id} {
-      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi']);
-      allow create: if hasRole(['egasi', 'menejer']) && devOk() && stampedCreate(id);
-      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer']));
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'dasturchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi']));
+      allow delete: if testDelete();
+    }
+    match /standards/{id} {
+      allow read: if hasRole(['egasi', 'menejer', 'sotuvchi', 'omborchi', 'arrachi', 'dasturchi']);
+      allow create: if hasRole(['egasi', 'menejer', 'dasturchi', 'arrachi', 'omborchi']) && devOk() && stampedCreate(id);
+      allow update: if devOk() && stampedUpdate(id) && (hasRole(['egasi', 'menejer', 'dasturchi', 'arrachi', 'omborchi']));
       allow delete: if testDelete();
     }
   }

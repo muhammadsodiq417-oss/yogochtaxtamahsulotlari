@@ -12,11 +12,12 @@ export interface Base {
   dev: string;       // qaysi qurilmadan
   del?: boolean;     // o‘chirilgan (faqat ma'lumotnomalar uchun)
   void?: boolean;    // bekor qilingan amal (hisobga kirmaydi, tarixda qoladi)
+  demo?: boolean;    // sinov uchun yuklangan namuna yozuv (qayta ishga tushirishda doim o‘chadi)
   voidBy?: string; voidAt?: number; voidReason?: string;
 }
 
-export type Role = 'egasi' | 'menejer' | 'sotuvchi' | 'omborchi' | 'arrachi';
-export const ROLE_LABEL: Record<Role, string> = { egasi: 'Egasi', menejer: 'Menejer', sotuvchi: 'Sotuvchi', omborchi: 'Omborchi', arrachi: 'Arrachi' };
+export type Role = 'egasi' | 'menejer' | 'sotuvchi' | 'omborchi' | 'arrachi' | 'dasturchi';
+export const ROLE_LABEL: Record<Role, string> = { egasi: 'Egasi', menejer: 'Menejer', sotuvchi: 'Sotuvchi', omborchi: 'Omborchi', arrachi: 'Arrachi', dasturchi: 'Dasturchi' };
 
 export interface UserDoc extends Base { name: string; login: string; role: Role; active: boolean; empId?: string; machineIds?: string[] }
 export interface DeviceDoc extends Base { uid: string; devId: string; name: string; ok: boolean; lastSeen?: number; okBy?: string }
@@ -30,7 +31,10 @@ export interface Settings extends Base {
   reportTime?: string;
   resetAt?: number;        // sinov tozalangan vaqt: undan oldin yaratilgan (resetCols) yozuvlar o‘chirilgan
   resetCols?: string[];
-  liveAt?: number;         // haqiqiy ish boshlangan vaqt (shundan keyin sinov rejimi yo‘q)     // kunlik hisobot eslatmasi, "20:00"        // xom ashyo nomi: "yog‘och" (standart), "g‘o‘la", "brus"…
+  liveAt?: number;         // haqiqiy ish boshlangan vaqt (shundan keyin egasi qayta ishga tushira olmaydi, faqat dasturchi)
+  demoAt?: number;         // namuna (sinov) ma’lumotlari yuklangan vaqt
+  restarts?: number;       // necha marta qayta ishga tushirilgan
+  customUnits?: CustomUnit[];  // admin qo‘lda qo‘shgan o‘lchov birliklari (bog‘, pochka…)
   expenseCats: string[];
   lockMinutes: number;
   defaultCur: Cur;
@@ -39,6 +43,8 @@ export interface Settings extends Base {
   open?: { cashUZS: number; cashUSD: number; bankUZS: number; bankUSD: number; at: number };
 }
 export interface Rate extends Base { rate100: number; note?: string }
+/** Admin qo‘lda kiritgan o‘lchov birligi: nomi va kasr xonasi (0 — faqat butun) */
+export interface CustomUnit { label: string; dec: number }
 
 /** Narx birligi. 'q' — tovar (qurilish mollari): narx o‘z birligining 1 tasi uchun (1 kg, 1 qop, 1 litr…) */
 export type SellUnit = 'm3' | 'dona' | 'metr' | 'q';
@@ -46,7 +52,10 @@ export interface Product extends Base {
   name: string;
   /** wood — arradan chiqadigan yog‘och mahsuloti (o‘lchami bor); goods — sotib olib sotiladigan tovar (qurilish mollari) */
   kind?: 'wood' | 'goods';
-  gunit?: GoodsUnit;                 // tovar birligi: kg, qop, litr, m²…
+  gunit?: GoodsUnit;                 // tovar birligi: kg, qop, litr, m²… ('boshqa' — ulabel)
+  ulabel?: string;                   // qo‘lda kiritilgan birlik nomi (gunit = 'boshqa')
+  udec?: number;                     // qo‘lda kiritilgan birlikning kasr xonasi
+  spec?: string;                     // belgisi: o‘lchami, og‘irligi, markasi ("50 kg", "M400", "1,5×2,5 m")
   cat?: string;                      // kategoriya
   min?: number;                      // kam qolish chegarasi (asosiy miqdorda: dona yoki 1/1000 birlik)
   cost?: number;                     // tovar: odatiy kirim narxi (1 birlik, cur da)
@@ -55,7 +64,8 @@ export interface Product extends Base {
   species?: string;
   unit: SellUnit;                    // asosiy narx birligi
   price: number; cur: Cur;           // 1 birlik narxi (minor)
-  sawPay?: SawPay | null;            // arrachi haqi: shu mahsulotning 1 dona / 1 metr / 1 m³ i uchun
+  sawPay?: SawPay | null;            // arrachi haqi: shu mahsulotning 1 metr (standart) / 1 dona / 1 m³ i uchun
+  lotPrice?: Record<string, number>; // tannarxi boshqa eski partiyalarning sotuv narxi (partiya id → narx, cur da)
   active: boolean;
 }
 /** Arrachi haqi (so‘m): unit — dona, metr yoki m³; rate — 1 birlik uchun */
@@ -108,10 +118,15 @@ export interface Batch extends Base {
   doneAt?: number;
   note?: string;
   orderId?: string;            // qaysi buyruq bo‘yicha (bo‘lsa)
+  stdId?: string;              // qaysi kesish standarti bo‘yicha arralandi (bo‘lsa)
 }
 /** Andoza (chiqish normasi): 1 m³ xom yog‘ochdan qaysi mahsulot qancha chiqadi. Admin qo‘lda kiritadi. */
 export interface RecipeOut { productId: string; per: number; unit: SellUnit; qty: number } // per — 1 m³ xom ashyodan chiqadigan hajm (mm³); unit/qty — qanday kiritilgani
 export interface Recipe extends Base { name: string; species?: string; outs: RecipeOut[]; note?: string; active: boolean }
+/** Kesish standarti: 1 dona kirgan yog‘ochdan qaysi mahsulotdan nechta chiqadi.
+    Admin yoki arrachi bir marta yozadi, keyin ro‘yxatdan qayta-qayta tanlanadi. l/w/t — kiradigan yog‘och o‘lchami (mm, 0 — har qanday). */
+export interface StdOut { productId: string; n: number }
+export interface Standard extends Base { name: string; l: number; w: number; t: number; species?: string; outs: StdOut[]; note?: string; active: boolean }
 /** Arrachiga buyruq: qaysi xom yog‘ochdan qancha arralab, nima chiqarish kerak */
 export interface OrderLine { productId: string; dona: number; vol: number; unit: SellUnit; qty: number } // reja: dona va hajm (mm³); unit/qty — admin qanday kiritgani
 export interface Order extends Base {
@@ -130,7 +145,7 @@ export interface Order extends Base {
 export interface Output extends Base { batchId: string; machineId: string; productId: string; dona: number; vol: number; workers: string[] }
 
 /** dona — asosiy miqdor: yog‘ochda dona, tovarda 1/1000 birlik (lib/units.ts) */
-export interface SaleItem { productId: string; dona: number; vol: number; len: number; unit: SellUnit; price: number; sum: number }
+export interface SaleItem { productId: string; dona: number; vol: number; len: number; unit: SellUnit; price: number; sum: number; lot?: string }
 export interface Payment { method: PayMethod; amt: number }
 export type PayMethod = 'naqd' | 'karta' | 'click' | 'payme' | 'otkazma';
 export const PAY_LABEL: Record<PayMethod, string> = { naqd: 'Naqd', karta: 'Karta', click: 'Click', payme: 'Payme', otkazma: 'Bank o‘tkazma' };
@@ -165,6 +180,7 @@ export interface Return extends Base {
 export interface ReceiptItem { productId: string; dona: number; price: number; sum: number }
 export interface Receipt extends Base {
   supplierId?: string;
+  loadId?: string;             // yuk mashinasi bilan birga kelgan bo‘lsa (Yuk qabul)
   items: ReceiptItem[];
   cur: Cur;
   total: number;
@@ -225,6 +241,7 @@ export interface DB {
   issues: Issue[];
   recipes: Recipe[];
   orders: Order[];
+  standards: Standard[];
 }
 export type Col = keyof DB;
-export const COLS: Col[] = ['settings', 'rates', 'products', 'machines', 'suppliers', 'clients', 'employees', 'loads', 'batches', 'outputs', 'sales', 'returns', 'receipts', 'clientPays', 'supplierPays', 'expenses', 'attendance', 'salaryPays', 'adjusts', 'log', 'users', 'devices', 'transfers', 'cashCounts', 'audits', 'issues', 'recipes', 'orders'];
+export const COLS: Col[] = ['settings', 'rates', 'products', 'machines', 'suppliers', 'clients', 'employees', 'loads', 'batches', 'outputs', 'sales', 'returns', 'receipts', 'clientPays', 'supplierPays', 'expenses', 'attendance', 'salaryPays', 'adjusts', 'log', 'users', 'devices', 'transfers', 'cashCounts', 'audits', 'issues', 'recipes', 'orders', 'standards'];

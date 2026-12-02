@@ -186,14 +186,18 @@ export async function importAll(data: Partial<DB>): Promise<number> {
 /* ---------- Sinov ma’lumotlarini tozalash ---------- */
 let dropFilter: ((col: Col, d: Base) => boolean) | null = null;
 /** Serverdan kelgan qaysi yozuvlar tashlab yuborilishini belgilash (sinov tozalangan bo‘lsa) */
+/** Namuna yozuvlari bo‘lishi mumkin bo‘lgan to‘plamlar (foydalanuvchi, qurilma va sozlamadan tashqari) */
+export const DEMO_COLS: Col[] = COLS.filter((c) => c !== 'users' && c !== 'devices' && c !== 'settings');
 export const setDropFilter = (fn: ((col: Col, d: Base) => boolean) | null) => { dropFilter = fn; };
 /** Berilgan to‘plamlardan "before" vaqtidan oldin yaratilgan (ct) yozuvlarni qurilmadan o‘chirish. O‘chirilganlar soni */
-export async function purge(cols: Col[], before: number): Promise<{ col: Col; id: string }[]> {
+export async function purge(cols: Col[], before: number, demo = false): Promise<{ col: Col; id: string }[]> {
   const next: any = { ...db.value };
   const gone: { col: Col; id: string }[] = [];
-  for (const c of cols) {
+  // demo — namuna yozuvlari (demo: true) qaysi to‘plamda bo‘lmasin o‘chadi
+  for (const c of demo ? DEMO_COLS : cols) {
+    const all = cols.includes(c);
     const keep: Base[] = [];
-    for (const d of next[c] as Base[]) { if ((d.ct ?? d.at) < before) gone.push({ col: c, id: d.id }); else keep.push(d); }
+    for (const d of next[c] as Base[]) { if ((all || d.demo) && (d.ct ?? d.at) < before) gone.push({ col: c, id: d.id }); else keep.push(d); }
     next[c] = keep;
   }
   if (!gone.length) return gone;

@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useState, useMemo } from 'preact/hooks';
 import { Shell } from '../ui/shell';
 import { Field, NumInput, MoneyInput, Seg, Select, Picker, Empty, SearchBox, useMore, toast, ask, Kv, RangePick } from '../ui/kit';
 import { Icon } from '../ui/icons';
@@ -11,7 +11,21 @@ import { fmtVol, fmtAmt, fmtLen, fmtInt, convert, fmtRate, sum, type Cur } from 
 import { fmtDateTime, fmtRel, toLocalInput, fromLocalInput, toDateInput, fromDateInput, rangeOf, DAY } from '../lib/dates';
 import { PAY_LABEL, type PayMethod, type SellUnit, type Sale } from '../data/types';
 import { go, back, route } from '../ui/router';
-import { isGoods, unitOf, decOf, fmtQ, fmtKg, weightOf } from '../lib/units';
+import { isGoods, unitOf, decOf, fmtQ, fmtKg, weightOf, fullName } from '../lib/units';
+import { lotState, liveLots, lotPrice, type Lot } from '../domain/lots';
+import type { Product } from '../data/types';
+
+/** Mahsulot belgisi: yog‘och — taxta, qurilish mollari — quti */
+export const PIcon = ({ p, size = 18 }: { p?: Product | null; size?: number }) => <span class={'p-ic ' + (isGoods(p) ? 'goods' : 'wood')} aria-hidden="true"><Icon name={isGoods(p) ? 'box' : 'plank'} size={size} /></span>;
+/** Mahsulotning qisqa belgisi: tovarda — belgisi (M400, 50 kg), yog‘ochda — o‘lchami */
+export const pSpec = (p?: Product | null) => {
+  if (!p) return '';
+  if (isGoods(p)) return p.spec || '';
+  // o‘lchami nomida bo‘lsa takrorlanmaydi: yog‘och turi va 1 dona hajmi
+  const size = p.t && p.w && p.l && !p.name.includes(`${p.t}×${p.w}`) ? `${p.t}×${p.w} mm, ${String(p.l / 1000).replace('.', ',')} m` : '';
+  const pv = productPiece(p);
+  return [p.species, size, pv ? `1 dona ${fmtVol(pv, 4)}` : ''].filter(Boolean).join(', ');
+};
 
 const UNIT_LABEL: Record<SellUnit, string> = { m3: 'm³', dona: 'dona', metr: 'metr', q: '' };
 const SCALE: Record<SellUnit, number> = { dona: 0, m3: 9, metr: 3, q: 3 };
@@ -42,7 +56,7 @@ function SaleList() {
       <div class="list">{shown.map((s) => (
         <button key={s.id} class={'li' + (s.void ? ' void' : '')} onClick={() => go('sales/' + s.id)}>
           <span class="t">{s.clientId ? maps.value.clients.get(s.clientId)?.name : s.clientName || 'Oddiy xaridor'}</span><span class="v">{fmtAmt(s.cur, s.total)}</span>
-          <span class="s">{fmtRel(s.at)}, {s.items.map((i) => { const p = maps.value.products.get(i.productId); return `${p?.name || ''} ${fmtQ(p, i.dona)}`; }).join('; ')}</span>
+          <span class="s">{fmtRel(s.at)}, {s.items.map((i) => { const p = maps.value.products.get(i.productId); return `${fullName(p)} ${fmtQ(p, i.dona)}`; }).join('; ')}</span>
           <span class="vs">{s.void ? 'bekor' : s.debt ? <span class="debt">nasiya {fmtAmt(s.cur, s.debt)}</span> : 'to‘langan'}</span>
         </button>
       ))}</div>
@@ -51,7 +65,9 @@ function SaleList() {
   );
 }
 
-interface Line { key: string; productId: string; unit: SellUnit; qty: number | null; price: number | null }
+interface Line { key: string; productId: string; lot?: string; unit: SellUnit; qty: number | null; price: number | null }
+/** Katalog kartochkasi: mahsulot yoki uning alohida partiyasi */
+interface Tile { key: string; p: Product; lot?: Lot; lotNo?: number; newest?: boolean; qty: number; price: number }
 
 function SaleNew() {
   const sets = settings.value;
@@ -59,17 +75,34 @@ function SaleNew() {
   const r = role.value;
   const prods = activeProducts.value;
   const stock = productStock(db.value);
+  const ls = useMemo(() => lotState(db.value), [db.value]);
   const [clientId, setClientId] = useState('');
   const [walkName, setWalkName] = useState('');
   const [cur, setCur] = useState<Cur>(sets.defaultCur || 'UZS');
-  const defPrice = (pid: string, c: Cur) => { const p = maps.value.products.get(pid); return p ? convert(p.price, p.cur, c, rr) : null; };
-  const newLine = (pid = prods[0]?.id || ''): Line => ({ key: uid(), productId: pid, unit: 'dona', qty: null, price: defPrice(pid, cur) });
-  const [lines, setLines] = useState<Line[]>([newLine()]);
-  // Kategoriya bo‘yicha tanlash (ro‘yxat uzun bo‘lsa qulay)
-  const [catF, setCatF] = useState('');
-  const usedCats = [...new Set(prods.map((p) => p.cat || 'Boshqa'))];
-  const sorted = prods.slice().sort((a, b) => (a.cat || 'Boshqa').localeCompare(b.cat || 'Boshqa') || a.name.localeCompare(b.name));
-  const shownProds = (keep: string) => sorted.filter((p) => !catF || (p.cat || 'Boshqa') === catF || p.id === keep);
+  // Tannarxi har xil partiyalar alohida kartochka bo‘lib chiqadi (har biri o‘z narxida)
+  const tiles: Tile[] = useMemo(() => {
+    const out: Tile[] = [];
+    for (const p of prods) {
+      const lots = liveLots(ls, p.id);
+      if (lots.length >= 2) lots.forEach((l, i) => out.push({ key: p.id + '|' + l.id, p, lot: l, lotNo: i + 1, newest: i === lots.length - 1, qty: l.qty, price: lotPrice(p, l, i === lots.length - 1) }));
+      else out.push({ key: p.id, p, qty: stock.get(p.id)?.dona || 0, price: p.price });
+    }
+    return out.sort((a, b) => (a.qty > 0 ? 0 : 1) - (b.qty > 0 ? 0 : 1) || (isGoods(a.p) ? 1 : 0) - (isGoods(b.p) ? 1 : 0) || a.p.name.localeCompare(b.p.name) || (a.lotNo || 0) - (b.lotNo || 0));
+  }, [prods, ls, stock]);
+  const tileOf = (pid: string, lot?: string) => tiles.find((t) => t.p.id === pid && (t.lot?.id || '') === (lot || ''));
+  const defPrice = (pid: string, c: Cur, lot?: string) => { const t = tileOf(pid, lot); return t ? convert(t.price, t.p.cur, c, rr) : null; };
+  const [lines, setLines] = useState<Line[]>([]);
+  const [kind, setKind] = useState<'' | 'wood' | 'goods'>('');
+  const [q, setQ] = useState('');
+  const hasBoth = prods.some((p) => isGoods(p)) && prods.some((p) => !isGoods(p));
+  const ql = q.trim().toLowerCase();
+  const shownTiles = tiles.filter((t) => (!kind || (kind === 'goods') === isGoods(t.p)) && (!ql || `${t.p.name} ${t.p.spec || ''} ${t.p.cat || ''}`.toLowerCase().includes(ql)));
+  const TILE_MAX = 24;
+  const addTile = (t: Tile) => {
+    const lot = t.lot?.id;
+    if (lines.some((l) => l.productId === t.p.id && (l.lot || '') === (lot || ''))) { toast(`${t.p.name}${t.lotNo ? `, ${t.lotNo}-partiya` : ''} allaqachon ro‘yxatda`); return; }
+    setLines([...lines, { key: uid(), productId: t.p.id, ...(lot ? { lot } : {}), unit: 'dona', qty: null, price: convert(t.price, t.p.cur, cur, rr) }]);
+  };
   const [discount, setDiscount] = useState<number | null>(0);
   const [pays, setPays] = useState<Record<PayMethod, number | null>>({ naqd: null, karta: null, click: null, payme: null, otkazma: null });
   const [due, setDue] = useState(Date.now() + 14 * DAY);
@@ -92,13 +125,14 @@ function SaleNew() {
   const need = new Map<string, number>();
   for (const c of calc) if (c.q) need.set(c.l.productId, (need.get(c.l.productId) || 0) + c.q.dona);
   const short = [...need.entries()].filter(([pid, n]) => n > (stock.get(pid)?.dona || 0));
+  const lotShort = calc.filter((c) => c.q && c.l.lot).map((c) => ({ c, t: tileOf(c.l.productId, c.l.lot) })).filter((x) => x.t && x.c.q.dona > x.t.qty);
   const grams = sum(calc.filter((c) => c.q).map((c) => weightOf(c.p, c.q.dona)));
   const lowAfter = [...need.entries()].map(([pid, n]) => ({ p: maps.value.products.get(pid)!, left: (stock.get(pid)?.dona || 0) - n })).filter((x) => x.p?.min && x.left >= 0 && x.left <= x.p.min);
   const bal = clientId ? clientBalances(db.value).get(clientId) : undefined;
   const cl = clientId ? maps.value.clients.get(clientId) : undefined;
   const afterDebt = (bal ? balToUZS(bal, rr) : 0) + convert(Math.max(0, debt), cur, 'UZS', rr);
   const overLimit = !!(cl?.limit && debt > 0 && afterDebt > cl.limit);
-  const err = !calc.some((c) => c.q) ? 'Mahsulot va miqdorni kiriting' : calc.some((c) => c.l.qty && c.q && c.q.dona <= 0) ? 'Miqdor juda kam' : calc.some((c) => c.q && (c.l.price === null || c.l.price < 0)) ? 'Narxni kiriting' : short.length ? `Omborda yetarli emas: ${short.map(([pid, n]) => { const pp = maps.value.products.get(pid); return `${pp?.name} (kerak ${fmtQ(pp, n)}, bor ${fmtQ(pp, stock.get(pid)?.dona || 0)})`; }).join('; ')}` : disc < 0 || disc > itemsSum ? 'Chegirma noto‘g‘ri' : paid > total ? 'To‘lov summadan ko‘p' : debt > 0 && !clientId ? 'Nasiya uchun mijozni tanlang' : !rr ? 'Avval dollar kursini kiriting' : '';
+  const err = !lines.length ? 'Mahsulotni tanlang' : !calc.some((c) => c.q) ? 'Miqdorni kiriting' : calc.some((c) => c.l.qty && c.q && c.q.dona <= 0) ? 'Miqdor juda kam' : calc.some((c) => c.q && (c.l.price === null || c.l.price < 0)) ? 'Narxni kiriting' : short.length ? `Omborda yetarli emas: ${short.map(([pid, n]) => { const pp = maps.value.products.get(pid); return `${pp?.name} (kerak ${fmtQ(pp, n)}, bor ${fmtQ(pp, stock.get(pid)?.dona || 0)})`; }).join('; ')}` : lotShort.length ? `Partiyada yetarli emas: ${lotShort.map((x) => `${x.c.p!.name}, ${x.t!.lotNo}-partiya (bor ${fmtQ(x.c.p, x.t!.qty)})`).join('; ')}` : disc < 0 || disc > itemsSum ? 'Chegirma noto‘g‘ri' : paid > total ? 'To‘lov summadan ko‘p' : debt > 0 && !clientId ? 'Nasiya uchun mijozni tanlang' : !rr ? 'Avval dollar kursini kiriting' : '';
   const setLine = (k: string, patch: Partial<Line>) => setLines(lines.map((l) => l.key === k ? { ...l, ...patch } : l));
   const save = async () => {
     if (err || busy) { if (err) toast(err, true); return; }
@@ -106,7 +140,7 @@ function SaleNew() {
       if (!isBoss(r)) { toast(`Nasiya chegarasidan oshadi (${fmtAmt('UZS', cl!.limit!)}). Egasi ruxsati kerak.`, true); return; }
       if (!(await ask({ title: 'Nasiya chegarasidan oshadi', text: `${cl!.name} qarzi ${fmtAmt('UZS', afterDebt)} bo‘ladi, chegara ${fmtAmt('UZS', cl!.limit!)}. Davom etasizmi?`, ok: 'Ha, saqlash' }))) return;
     }
-    const items = calc.filter((c) => c.q).map((c) => ({ productId: c.l.productId, dona: c.q.dona, vol: c.q.vol, len: c.q.len, unit: c.p!.unit, price: c.l.price!, sum: c.sum }));
+    const items = calc.filter((c) => c.q).map((c) => ({ productId: c.l.productId, dona: c.q.dona, vol: c.q.vol, len: c.q.len, unit: c.p!.unit, price: c.l.price!, sum: c.sum, ...(c.l.lot ? { lot: c.l.lot } : {}) }));
     const dup = live(db.value.sales).find((s) => s.clientId === (clientId || null) && s.total === total && s.cur === cur && Date.now() - (s.ct || s.at) < 120_000);
     if (dup && !(await ask({ title: 'Takroriy sotuv?', text: 'Xuddi shunday sotuv 2 daqiqa oldin kiritilgan. Baribir saqlaysizmi?', ok: 'Ha, saqlash' }))) return;
     setBusy(true);
@@ -128,15 +162,35 @@ function SaleNew() {
             <Picker value={clientId} onChange={setClientId} items={clients.map((c) => { const b = balsAll.get(c.id); return { id: c.id, name: c.name, sub: [c.phone, b && (b.UZS || b.USD) ? 'qarz: ' + fmtBal(b) : ''].filter(Boolean).join(', ') }; })} placeholder="Mijoz ismi yoki telefon" addLabel="Yangi mijoz" onAdd={async (name) => { const d = await put('clients', { name, active: true }); setClientId(d.id); }} />
           </Field>
           {clientId ? <div class="row between small"><span class={bal && (bal.UZS > 0 || bal.USD > 0) ? 'debt' : 'muted'}>Hozirgi qarzi: {fmtBal(bal || { UZS: 0, USD: 0 })}</span><button class="btn sm ghost" onClick={() => setClientId('')}>Mijozsiz</button></div> : <Field label="Xaridor ismi (ixtiyoriy)"><input class="inp" value={walkName} onInput={(e) => setWalkName((e.target as HTMLInputElement).value)} /></Field>}
-          <Field label="Valyuta"><Seg value={cur} onChange={(c) => { setCur(c); setLines(lines.map((l) => ({ ...l, price: defPrice(l.productId, c) }))); setPays({ naqd: null, karta: null, click: null, payme: null, otkazma: null }); setDiscount(0); }} options={[['UZS', 'so‘m'], ['USD', '$']]} /></Field>
-          {usedCats.length > 1 && <Field label="Kategoriya"><Seg small value={catF} onChange={setCatF} options={[['', 'Hammasi'], ...usedCats.map((c) => [c, c] as [string, string])]} /></Field>}
+          <Field label="Valyuta"><Seg value={cur} onChange={(c) => { setCur(c); setLines(lines.map((l) => ({ ...l, price: defPrice(l.productId, c, l.lot) }))); setPays({ naqd: null, karta: null, click: null, payme: null, otkazma: null }); setDiscount(0); }} options={[['UZS', 'so‘m'], ['USD', '$']]} /></Field>
+          <section class="panel stack" style="gap:8px" aria-label="Mahsulotlar katalogi">
+            <div class="row between" style="gap:8px"><b>Mahsulotni tanlang</b><span class="small muted">bosing — ro‘yxatga qo‘shiladi</span></div>
+            <div class="row" style="gap:8px">{hasBoth && <Seg small value={kind} onChange={setKind} label="Turi" options={[['', 'Hammasi'], ['wood', 'Yog‘och'], ['goods', 'Qurilish mollari']]} />}<SearchBox value={q} onInput={setQ} placeholder="Qidirish" /></div>
+            <div class="cat-grid">{shownTiles.slice(0, TILE_MAX).map((t) => {
+              const on = lines.some((l) => l.productId === t.p.id && (l.lot || '') === (t.lot?.id || ''));
+              const uLabel = isGoods(t.p) ? unitOf(t.p) : UNIT_LABEL[t.p.unit];
+              return (
+                <button type="button" key={t.key} class={'cat-tile' + (on ? ' on' : '') + (t.qty <= 0 ? ' out' : '')} onClick={() => addTile(t)} aria-pressed={on}>
+                  <PIcon p={t.p} />
+                  <span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span class="nm">{t.p.name}</span>{pSpec(t.p) && <span class="sp">{pSpec(t.p)}</span>}{t.lotNo && <span><span class={'lot-tag' + (t.newest ? ' new' : '')}><Icon name="layers" size={12} />{t.lotNo}-partiya{t.newest ? ', yangi' : ', eski'}</span></span>}</span>
+                  <span class="pr"><b>{fmtAmt(t.p.cur, t.price)}<span class="muted" style="font-weight:400"> / {uLabel}</span></b><span class={t.qty > 0 ? 'muted' : 'debt'}>{t.qty > 0 ? fmtQ(t.p, t.qty) : 'tugagan'}</span></span>
+                </button>
+              );
+            })}</div>
+            {shownTiles.length > TILE_MAX && <span class="small muted">Yana {shownTiles.length - TILE_MAX} ta mahsulot: qidiruvdan foydalaning.</span>}
+            {!shownTiles.length && <span class="small muted">Topilmadi.</span>}
+          </section>
           {calc.map((c, i) => {
-            const st = stock.get(c.l.productId);
+            const tl = tileOf(c.l.productId, c.l.lot);
+            const st = c.l.lot && tl ? { dona: tl.qty } : stock.get(c.l.productId);
             const pv = c.p ? productPiece(c.p) : 0;
             return (
               <div key={c.l.key} class="panel stack" style="gap:10px">
-                <div class="row between"><b>{i + 1}-mahsulot</b>{lines.length > 1 && <button class="icon-btn" style="width:36px;height:36px" aria-label="Qatorni o‘chirish" onClick={() => setLines(lines.filter((l) => l.key !== c.l.key))}><Icon name="trash" size={18} /></button>}</div>
-                <Select value={c.l.productId} onChange={(v) => setLine(c.l.key, { productId: v, price: defPrice(v, cur), qty: null, unit: 'dona' })} options={shownProds(c.l.productId).map((p) => [p.id, `${p.name} (qoldiq ${fmtQ(p, stock.get(p.id)?.dona || 0)})`])} />
+                <div class="row" style="gap:10px;flex-wrap:nowrap;align-items:flex-start">
+                  <PIcon p={c.p} />
+                  <div class="grow" style="display:flex;flex-direction:column;min-width:0"><b>{i + 1}. {c.p?.name || '—'}</b><span class="small muted">{[pSpec(c.p), tl?.lotNo ? `${tl.lotNo}-partiya${tl.newest ? ' (yangi)' : ' (eski)'}` : ''].filter(Boolean).join('; ')}</span></div>
+                  <button class="icon-btn" style="width:36px;height:36px" aria-label="Qatorni o‘chirish" onClick={() => setLines(lines.filter((l) => l.key !== c.l.key))}><Icon name="trash" size={18} /></button>
+                </div>
                 {isGoods(c.p) ? (
                   <Field label="Miqdor"><NumInput value={c.l.qty} onValue={(v) => setLine(c.l.key, { qty: v })} scale={3} maxDec={decOf(c.p)} unit={unitOf(c.p)} /></Field>
                 ) : (
@@ -157,7 +211,7 @@ function SaleNew() {
               </div>
             );
           })}
-          <button class="btn" onClick={() => setLines([...lines, newLine()])}><Icon name="plus" size={18} />Yana mahsulot</button>
+          {!lines.length && <div class="small muted" style="text-align:center;padding:8px">Yuqoridagi katalogdan mahsulot tanlang.</div>}
         </section>
         <section class="stack">
           <Field label="Chegirma"><MoneyInput value={discount} onValue={setDiscount} cur={cur} /></Field>
@@ -196,7 +250,7 @@ function SaleNew() {
 export function receiptText(s: Sale): string {
   const st = settings.value;
   const lines = [st.brandName, `Sotuv: ${fmtDateTime(s.at)}`, `Mijoz: ${s.clientId ? maps.value.clients.get(s.clientId)?.name : s.clientName || 'Xaridor'}`, ''];
-  for (const it of s.items) { const p = maps.value.products.get(it.productId); lines.push(`${p?.name || ''}: ${isGoods(p) ? fmtQ(p, it.dona) : `${it.dona} dona, ${fmtVol(it.vol, 3)}`}`, `  ${fmtAmt(s.cur, it.price)} / ${it.unit === 'q' ? unitOf(p) : UNIT_LABEL[it.unit]} = ${fmtAmt(s.cur, it.sum)}`); }
+  for (const it of s.items) { const p = maps.value.products.get(it.productId); lines.push(`${fullName(p)}: ${isGoods(p) ? fmtQ(p, it.dona) : `${it.dona} dona, ${fmtVol(it.vol, 3)}`}`, `  ${fmtAmt(s.cur, it.price)} / ${it.unit === 'q' ? unitOf(p) : UNIT_LABEL[it.unit]} = ${fmtAmt(s.cur, it.sum)}`); }
   const g = sum(s.items.map((it) => weightOf(maps.value.products.get(it.productId), it.dona)));
   if (g) lines.push(`Og‘irligi: ${fmtKg(g)}`);
   if (s.discount) lines.push(`Chegirma: −${fmtAmt(s.cur, s.discount)}`);
@@ -226,7 +280,7 @@ function SaleView({ id }: { id: string }) {
       <div class="cols">
         <section class="stack" style="gap:0">
           <Kv k="Mijoz" v={s.clientId ? <a href={'#/clients/' + s.clientId}>{maps.value.clients.get(s.clientId)?.name}</a> : s.clientName || 'Oddiy xaridor'} />
-          {s.items.map((it, i) => { const p = maps.value.products.get(it.productId); return <Kv key={i} k={`${p?.name || ''}: ${isGoods(p) ? fmtQ(p, it.dona) : `${it.dona} dona, ${fmtVol(it.vol, 3)}, ${fmtLen(it.len)}`}`} v={fmtAmt(s.cur, it.sum)} />; })}
+          {s.items.map((it, i) => { const p = maps.value.products.get(it.productId); return <Kv key={i} k={`${fullName(p)}: ${isGoods(p) ? fmtQ(p, it.dona) : `${it.dona} dona, ${fmtVol(it.vol, 3)}, ${fmtLen(it.len)}`}`} v={fmtAmt(s.cur, it.sum)} />; })}
           {s.discount > 0 && <Kv k="Chegirma" v={'−' + fmtAmt(s.cur, s.discount)} />}
           <div class="row between" style="padding:12px 0"><b>Jami</b><b class="big" style="font-size:34px">{fmtAmt(s.cur, s.total)}</b></div>
           {s.pays.map((p, i) => <Kv key={i} k={PAY_LABEL[p.method]} v={fmtAmt(s.cur, p.amt)} />)}

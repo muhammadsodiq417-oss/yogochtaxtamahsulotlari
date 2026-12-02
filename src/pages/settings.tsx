@@ -4,12 +4,13 @@ import { Field, NumInput, MoneyInput, Seg, Empty, Kv, toast, ask } from '../ui/k
 import { Icon } from '../ui/icons';
 import { db, update, put } from '../data/store';
 import { role, session, logEvent, mode, deviceDocId } from '../data/auth';
-import { isBoss } from '../data/perm';
-import { settings, rate, initials, categories } from '../ui/hooks';
+import { isBoss, canRestart } from '../data/perm';
+import { settings, rate, initials, categories, maps } from '../ui/hooks';
+import { stdInText, stdPay } from '../domain/standards';
 import { openDialog } from '../ui/dialog';
 import { theme, setTheme } from '../ui/theme';
 import { live, productPiece, recipeShare } from '../domain/calc';
-import { fmtAmt, fmtRate, fmtVol, fmtScaled, fmtLen } from '../lib/num';
+import { fmtAmt, fmtRate, fmtVol, fmtScaled, fmtLen, fmtUZS } from '../lib/num';
 import { fmtDateTime, fmtRel } from '../lib/dates';
 import { ROLE_LABEL } from '../data/types';
 import { DEFAULT_RAW, cleanRawName } from '../lib/words';
@@ -17,7 +18,9 @@ import { DEFAULT_REPORT_TIME, askNotify } from '../ui/daily';
 import { getFbConfig, parseFbConfig, setRuntimeConfig, BUILD_FB_CONFIG } from '../data/config';
 import { raw, Raw } from '../lib/words';
 import { go, route } from '../ui/router';
-import { RESET_ALWAYS, RESET_OPTIONAL, RESET_LABEL, countReset, doReset } from '../data/reset';
+import { RESET_ALWAYS, RESET_OPTIONAL, RESET_LABEL, countReset, countDemo, doReset } from '../data/reset';
+import { loadDemo } from '../data/demo';
+import { downloadBackup } from '../data/backup';
 
 type Tab = 'general' | 'catalog' | 'users' | 'money' | 'server' | 'test';
 
@@ -109,66 +112,83 @@ function ReportTime() {
   );
 }
 
-/** Sinov rejimi: sinov ma’lumotlarini tozalash va haqiqiy ishni boshlash (faqat egasi) */
+/** Sinov rejimi, namuna ma’lumotlari va dasturni qayta ishga tushirish (egasi — 1 marta, dasturchi — har doim) */
 function TestMode() {
   const s = settings.value;
+  const r = role.value;
   const live = (s.liveAt || 0) > 0;
+  const dev = r === 'dasturchi';
+  const allowed = canRestart(r, live);
   const [keys, setKeys] = useState<string[]>(RESET_OPTIONAL.filter((o) => o.def).map((o) => o.key));
+  const [then, setThen] = useState<'live' | 'test'>('live');
   const [busy, setBusy] = useState('');
   const cols = [...RESET_ALWAYS, ...RESET_OPTIONAL.filter((o) => keys.includes(o.key)).flatMap((o) => o.cols)];
   const counts = countReset(cols).filter((x) => RESET_LABEL[x.col]);
   const total = counts.reduce((a, x) => a + x.n, 0);
-  const run = async (goLive: boolean) => {
+  const demoN = countDemo();
+  const goLive = !dev || then === 'live';
+  const demo = async () => {
+    if (!(await ask({ title: 'Namuna ma’lumotlarni yuklash', text: 'Namuna mahsulotlar (yog‘och va qurilish mollari), yuklar, arralash, sotuv, to‘lov va harajat qo‘shiladi. Hammasi “namuna” belgisi bilan: qayta ishga tushirishda o‘chadi.', ok: 'Yuklash' }))) return;
+    try { setBusy('Namuna yuklanmoqda…'); const n = await loadDemo(); await logEvent('sinov', `Namuna ma’lumotlar yuklandi: ${n} ta yozuv`); toast(`Namuna yuklandi: ${n} ta yozuv`); }
+    catch (e: any) { toast(e?.message || 'Xato', true); } finally { setBusy(''); }
+  };
+  const run = async () => {
     const keepTxt = RESET_OPTIONAL.filter((o) => !keys.includes(o.key)).map((o) => o.label.toLowerCase()).join(', ');
-    const text = `${goLive ? 'Sinov ma’lumotlari o‘chiriladi va ilova haqiqiy ishga o‘tadi. Bu qaytarilmaydi: shundan keyin hech qanday yozuvni o‘chirib bo‘lmaydi.' : 'Sinov ma’lumotlari hamma qurilmadan va serverdan o‘chiriladi. Sinov rejimi davom etadi.'} O‘chiriladi: ${total} ta yozuv (hamma amallar, jurnal, kurs tarixi${keys.length ? ', ' + RESET_OPTIONAL.filter((o) => keys.includes(o.key)).map((o) => o.label.toLowerCase()).join(', ') : ''}).${keepTxt ? ` Saqlanadi: ${keepTxt}, foydalanuvchilar, sozlamalar.` : ' Saqlanadi: foydalanuvchilar va sozlamalar.'}`;
-    const ok = await ask(goLive
-      ? { title: 'Haqiqiy ishni boshlash', text, input: 'Tasdiqlash uchun BOSHLASH deb yozing', placeholder: 'BOSHLASH', ok: 'Haqiqiy ishni boshlash', danger: true }
-      : { title: 'Sinov ma’lumotlarini tozalash', text, ok: 'Tozalash', danger: true });
+    const text = `${total} ta yozuv hamma qurilmadan va serverdan o‘chiriladi (hamma amallar, jurnal, kurs tarixi${keys.length ? ', ' + RESET_OPTIONAL.filter((o) => keys.includes(o.key)).map((o) => o.label.toLowerCase()).join(', ') : ''}${demoN ? ', namuna yozuvlari' : ''}). Saqlanadi: ${keepTxt ? keepTxt + ', ' : ''}foydalanuvchilar, sozlamalar. ${goLive ? 'Keyin ilova HAQIQIY ishga o‘tadi.' : 'Keyin ilova yana SINOV rejimida bo‘ladi.'}${dev ? '' : ' Bu sizga faqat 1 marta beriladi.'} Oldin zaxira fayli yuklab olinadi.`;
+    const ok = await ask({ title: 'Dasturni qayta ishga tushirish', text, input: 'Tasdiqlash uchun QAYTA deb yozing', placeholder: 'QAYTA', ok: 'Qayta ishga tushirish', danger: true });
     if (!ok) return;
-    if (goLive && ok.toUpperCase() !== 'BOSHLASH') { toast('Tasdiqlash so‘zi noto‘g‘ri: BOSHLASH deb yozing', true); return; }
+    if (ok.trim().toUpperCase() !== 'QAYTA') { toast('Tasdiqlash so‘zi noto‘g‘ri: QAYTA deb yozing', true); return; }
     try {
-      setBusy('Boshlanmoqda…');
-      const r = await doReset({ keys, live: goLive }, setBusy);
-      toast(goLive ? `Haqiqiy ish boshlandi. ${r.local} ta sinov yozuvi o‘chirildi` : `Tozalandi: ${r.local} ta yozuv${r.fail ? `. Serverda ${r.fail} tasi qoldi — ilova keyinroq o‘zi o‘chiradi` : ''}`);
+      setBusy('Zaxira fayli yuklab olinmoqda…');
+      await downloadBackup();
+      const res = await doReset({ keys, then }, setBusy);
+      toast(`Qayta ishga tushirildi: ${res.local} ta yozuv o‘chirildi${res.fail ? `. Serverda ${res.fail} tasi qoldi — ilova keyinroq o‘zi o‘chiradi` : ''}. ${goLive ? 'Haqiqiy ish boshlandi' : 'Sinov rejimi'}`);
     } catch (e: any) { toast(e?.message || 'Xato', true); } finally { setBusy(''); }
   };
-  if (live) return (
-    <section class="panel stack">
-      <h2 style="font-size:17px">Haqiqiy ish</h2>
-      <div class="alert info">Haqiqiy ish {fmtDateTime(s.liveAt!)} dan boshlangan. Sinov rejimi o‘chirilgan: yozuvlar endi o‘chirilmaydi, faqat sabab bilan bekor qilinadi.</div>
-    </section>
-  );
   return (
     <section class="stack">
       <div class="panel stack" style="gap:10px">
-        <h2 style="font-size:17px">Sinov rejimi yoqilgan</h2>
-        <p style="margin:0;line-height:1.5">Ilova hozir sinov rejimida: hamma qurilmada “SINOV REJIMI” yozuvi chiqadi. Sotuv, yuk, arra, kirim, to‘lovlarni bemalol sinab ko‘ring — hodimlar ham o‘z telefonidan sinashi mumkin.</p>
-        <p style="margin:0;line-height:1.5">Haqiqiy ishga tayyor bo‘lganda <b>“Haqiqiy ishni boshlash”</b>ni bosing: sinov ma’lumotlari hamma qurilmadan va serverdan o‘chadi, keyin ilova haqiqiy rejimda ishlaydi.</p>
-        {s.resetAt ? <span class="small muted">Oxirgi tozalash: {fmtDateTime(s.resetAt)}</span> : null}
+        <div class="row" style="gap:10px;flex-wrap:nowrap"><span class={'mode-ic ' + (live ? 'ok' : 'test')}><Icon name={live ? 'check' : 'flask'} size={22} /></span>
+          <div class="stack" style="gap:2px"><h2 style="font-size:17px;margin:0">{live ? 'Haqiqiy ish' : 'Sinov rejimi'}</h2><span class="small muted">{live ? `${fmtDateTime(s.liveAt!)} dan boshlangan` : 'Hamma qurilmada “SINOV REJIMI” yozuvi chiqadi'}{s.restarts ? `. Qayta ishga tushirilgan: ${s.restarts} marta` : ''}</span></div></div>
+        {live
+          ? <p style="margin:0;line-height:1.5">Yozuvlar o‘chirilmaydi, faqat sabab bilan bekor qilinadi.</p>
+          : <p style="margin:0;line-height:1.5">Sotuv, yuk, arra, kirim, to‘lovlarni bemalol sinab ko‘ring — hodimlar ham o‘z telefonidan sinashi mumkin. Tayyor bo‘lganda <b>“Qayta ishga tushirish”</b>ni bosing: sinov yozuvlari o‘chadi va haqiqiy ish boshlanadi.</p>}
       </div>
-      <div class="panel stack" style="gap:8px">
-        <b>Nimalar o‘chiriladi</b>
-        <span class="small muted">Har doim: sotuv, qaytarish, yuk, arra partiyalari, tayyor mahsulot, tovar kirimi, to‘lovlar, harajat, ish haqi, davomat, sanoq, kassa, buyruqlar, audit, jurnal, kurs tarixi (joriy kurs qayta yoziladi). Kassa boshlang‘ich qoldig‘i ham nolga tushadi.</span>
-        <b style="margin-top:4px">Tanlang: o‘chirilsinmi yoki saqlansinmi</b>
-        {RESET_OPTIONAL.map((o) => {
-          const on = keys.includes(o.key);
-          const n = countReset(o.cols).reduce((a, x) => a + x.n, 0);
-          return (
-            <label key={o.key} class="check" style="justify-content:space-between">
-              <span class="row" style="gap:10px"><input type="checkbox" checked={on} onChange={() => setKeys(on ? keys.filter((k) => k !== o.key) : [...keys, o.key])} />{o.label} <span class="muted small">({n} ta)</span></span>
-              <span class={'chip ' + (on ? 'debt' : 'ok')} style="height:24px">{on ? 'o‘chiriladi' : 'saqlanadi'}</span>
-            </label>
-          );
-        })}
-        <span class="small muted">Foydalanuvchilar (loginlar), qurilmalar va sozlamalar har doim saqlanadi.</span>
-        {counts.length > 0 && <div class="small">Jami o‘chiriladi: <b>{total} ta yozuv</b> — {counts.map((x) => `${RESET_LABEL[x.col]} ${x.n}`).join(', ')}</div>}
-      </div>
-      {busy ? <div class="alert info" role="status">{busy}</div> : (
-        <div class="row" style="gap:8px">
-          <button class="btn" onClick={() => run(false)}><Icon name="trash" size={18} />Sinov ma’lumotlarini tozalash</button>
-          <button class="btn danger" onClick={() => run(true)}><Icon name="check" size={18} />Haqiqiy ishni boshlash</button>
+
+      {!live && (
+        <div class="panel stack" style="gap:8px">
+          <div class="row between" style="gap:8px"><b><Icon name="flask" size={16} /> Namuna ma’lumotlar</b>{demoN > 0 && <span class="chip saw">{demoN} ta yozuv</span>}</div>
+          <span class="small muted">Ilovani bo‘sh holda emas, tayyor misolda ko‘rish uchun: yog‘och mahsulotlari va qurilish mollari, kesish standarti, narxi har xil 2 ta yuk (partiyalar alohida turishi ko‘rinadi), arralash, sotuvlar, nasiya to‘lovi, harajat. Qayta ishga tushirishda doim o‘chadi.</span>
+          {demoN > 0 ? <span class="small">Namuna yuklangan{s.demoAt ? `: ${fmtDateTime(s.demoAt)}` : ''}. Sotuv, Ombor, Arra sexi va Hisobotlarda ko‘ring.</span>
+            : <button class="btn" style="align-self:flex-start" disabled={!!busy} onClick={demo}><Icon name="flask" size={18} />Namuna ma’lumotlarni yuklash</button>}
         </div>
       )}
+
+      <div class="panel stack" style="gap:8px">
+        <b><Icon name="restart" size={16} /> Dasturni qayta ishga tushirish</b>
+        {!allowed ? (
+          <div class="alert info">Qayta ishga tushirish {live ? '1 marta ishlatilgan' : 'ruxsati yo‘q'}. Endi buni faqat <b>dasturchi</b> qila oladi: Foydalanuvchilar bo‘limida “Dasturchi” rolida foydalanuvchi oching.</div>
+        ) : (
+          <>
+            <span class="small muted">{dev ? 'Dasturchi: istalgan payt, cheklovsiz.' : 'Egasi: 1 marta. Shundan keyin ilova haqiqiy ishga o‘tadi va qayta ishga tushirishni faqat dasturchi qila oladi.'} Har doim o‘chadi: sotuv, qaytarish, yuk, arra partiyalari, tayyor mahsulot, tovar kirimi, to‘lovlar, harajat, ish haqi, davomat, sanoq, kassa, buyruqlar, audit, jurnal, kurs tarixi va hamma namuna yozuvlari.</span>
+            <b style="margin-top:4px">Tanlang: o‘chirilsinmi yoki saqlansinmi</b>
+            {RESET_OPTIONAL.map((o) => {
+              const on = keys.includes(o.key);
+              const n = countReset(o.cols).filter((x) => o.cols.includes(x.col)).reduce((a, x) => a + x.n, 0);
+              return (
+                <label key={o.key} class="check" style="justify-content:space-between">
+                  <span class="row" style="gap:10px"><input type="checkbox" checked={on} onChange={() => setKeys(on ? keys.filter((k) => k !== o.key) : [...keys, o.key])} />{o.label} <span class="muted small">({n} ta)</span></span>
+                  <span class={'chip ' + (on ? 'debt' : 'ok')} style="height:24px">{on ? 'o‘chiriladi' : 'saqlanadi'}</span>
+                </label>
+              );
+            })}
+            <span class="small muted">Foydalanuvchilar (loginlar), qurilmalar va sozlamalar har doim saqlanadi.</span>
+            {dev && <Field label="Keyin"><Seg value={then} onChange={setThen} options={[['live', 'Haqiqiy ish'], ['test', 'Sinov rejimi']]} /></Field>}
+            {counts.length > 0 && <div class="small">Jami o‘chiriladi: <b>{total} ta yozuv</b> — {counts.map((x) => `${RESET_LABEL[x.col]} ${x.n}`).join(', ')}</div>}
+            {busy ? <div class="alert info" role="status">{busy}</div> : <button class="btn danger lg" style="align-self:flex-start" onClick={run}><Icon name="restart" size={18} />Qayta ishga tushirish</button>}
+          </>
+        )}
+      </div>
     </section>
   );
 }
@@ -189,6 +209,7 @@ function Catalog() {
   const s = settings.value;
   const machines = live(d.machines);
   const recipes = live(d.recipes);
+  const stds = live(d.standards).sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
   const toggle =async (col: 'products' | 'machines', id: string, active: boolean) => { await update(col, id, { active }); };
   return (
     <>
@@ -197,7 +218,17 @@ function Catalog() {
         <button class="btn pri" onClick={() => go('products')}><Icon name="box" size={18} />Mahsulotlar bo‘limi</button>
       </section>
       <section class="stack" style="gap:8px">
-        <div class="sec-h"><h2>Andozalar: xom yog‘ochdan nima chiqadi</h2><button class="btn sm" onClick={() => openDialog('recipe')}><Icon name="plus" size={18} />Andoza</button></div>
+        <div class="sec-h"><h2>Kesish standartlari: 1 dona yog‘ochdan nima chiqadi</h2><button class="btn sm" onClick={() => openDialog('standard')}><Icon name="plus" size={18} />Standart</button></div>
+        {stds.length ? stds.map((x) => (
+          <div key={x.id} class="li" style="cursor:default">
+            <span class="t" style={x.active ? '' : 'color:var(--ink-3)'}>{x.name}</span>
+            <span class="v"><button class="icon-btn" aria-label="Tahrirlash" onClick={() => openDialog('standard', { id: x.id })}><Icon name="edit" size={18} /></button><button class="btn sm ghost" onClick={() => update('standards', x.id, { active: !x.active })}>{x.active ? 'Yashirish' : 'Qaytarish'}</button></span>
+            <span class="s">1 dona ({stdInText(x)}) → {x.outs.map((o) => `${o.n} dona ${d.products.find((p) => p.id === o.productId)?.name || '—'}`).join(' + ')}{stdPay(x, maps.value.products) ? `. Arrachiga ${fmtUZS(stdPay(x, maps.value.products))} / dona` : ''}</span>
+          </div>
+        )) : <Empty title="Standart yo‘q" text="Masalan: 1 dona 6 m, 15×15 sm yog‘ochdan 4 ta taxta va 1 ta brus chiqadi. Bir marta yozing — arrachi “Arraladim”da tanlaydi, chiqim va ish haqi o‘zi hisoblanadi." action={<button class="btn pri" onClick={() => openDialog('standard')}>Standart yozish</button>} />}
+      </section>
+      <section class="stack" style="gap:8px">
+        <div class="sec-h"><h2>Andozalar: 1 m³ xom yog‘ochdan nima chiqadi</h2><button class="btn sm" onClick={() => openDialog('recipe')}><Icon name="plus" size={18} />Andoza</button></div>
         {recipes.length ? recipes.map((rc) => (
           <div key={rc.id} class="li" style="cursor:default">
             <span class="t" style={rc.active ? '' : 'color:var(--ink-3)'}>{rc.name}</span>
@@ -320,10 +351,11 @@ export function SettingsPage() {
   const r = role.value;
   const boss = isBoss(r);
   const egasi = r === 'egasi';
-  const [tab, setTab] = useState<Tab>(route.value.q.tab === 'test' && egasi ? 'test' : 'general');
+  const restart = egasi || r === 'dasturchi';
+  const [tab, setTab] = useState<Tab>(route.value.q.tab === 'test' && restart ? 'test' : 'general');
   const qtab = route.value.q.tab;
-  useEffect(() => { if (qtab === 'test' && egasi) setTab('test'); }, [qtab, egasi]);
-  const tabs: [Tab, string][] = boss ? [['general', 'Umumiy'], ['catalog', 'Stanok va andoza'], ['users', 'Foydalanuvchilar'], ['money', 'Kassa va soliq'], ['server', 'Server'], ...(egasi ? [['test', 'Sinov rejimi'] as [Tab, string]] : [])] : [['general', 'Umumiy']];
+  useEffect(() => { if (qtab === 'test' && restart) setTab('test'); }, [qtab, restart]);
+  const tabs: [Tab, string][] = boss ? [['general', 'Umumiy'], ['catalog', 'Stanok va standart'], ['users', 'Foydalanuvchilar'], ['money', 'Kassa va soliq'], ['server', 'Server'], ...(restart ? [['test', 'Qayta ishga tushirish'] as [Tab, string]] : [])] : [['general', 'Umumiy']];
   return (
     <Shell title="Sozlamalar">
       {tabs.length > 1 && <Seg value={tab} onChange={setTab} options={tabs} />}

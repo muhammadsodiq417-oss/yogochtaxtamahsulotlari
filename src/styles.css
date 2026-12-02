@@ -329,3 +329,31 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .test-banner b { letter-spacing: .06em; }
 .test-banner .btn { height: 34px; }
 .content.flush > .test-banner { margin: 10px 16px 0; }
+/* Rejim belgisi (Sozlamalar → Qayta ishga tushirish) */
+.mode-ic { flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; }
+.mode-ic.ok { background: var(--ok-soft); color: var(--ok); }
+.mode-ic.test { background: var(--pine-soft); color: var(--bark); border: 1.5px dashed var(--pine-2); }
+/* Mahsulot belgisi: yog‘och va tovar bir qarashda ajraladi */
+.p-ic { flex: none; width: 34px; height: 34px; border-radius: 10px; display: inline-grid; place-items: center; }
+.p-ic.wood { background: color-mix(in srgb, var(--bark) 16%, transparent); color: var(--bark); }
+.p-ic.goods { background: var(--blue-soft); color: var(--blue); }
+/* Sotuv katalogi: mahsulot kartochkalari */
+.cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 8px; }
+.cat-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: start; text-align: left; padding: 10px 12px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; }
+@media (max-width: 560px) {
+  .cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cat-tile { grid-template-columns: minmax(0, 1fr); padding: 9px 10px; }
+  .cat-tile .p-ic { width: 28px; height: 28px; }
+  .cat-tile .pr { grid-column: 1; }
+}
+.cat-tile:hover { border-color: var(--ink-3); }
+.cat-tile:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.cat-tile.on { border-color: var(--pine); box-shadow: inset 0 0 0 1px var(--pine); }
+.cat-tile.out { opacity: .5; }
+.cat-tile .nm { font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.cat-tile .sp { font-size: 13px; color: var(--ink-2); }
+.cat-tile .pr { grid-column: 2; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 8px; font-size: 13px; }
+.cat-tile .pr b { font-size: 14px; white-space: nowrap; }
+.cat-tile .pr > span { white-space: nowrap; }
+.lot-tag { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--debt-soft); color: var(--debt-ink); }
+.lot-tag.new { background: var(--ok-soft); color: var(--ok); }

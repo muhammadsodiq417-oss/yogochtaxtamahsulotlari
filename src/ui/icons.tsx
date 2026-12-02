@@ -51,7 +51,15 @@ const P: Record<string, string> = {
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0',
   image: 'M3 5h18v14H3zM8 10a1.5 1.5 0 1 0 0-.01M21 15l-5-5-11 9',
   star: 'M12 3l2.7 5.6 6.3.9-4.5 4.4 1 6.1L12 17l-5.5 3 1-6.1L3 9.5l6.3-.9z',
-  tree: 'M12 2l6 8h-3l4 6H5l4-6H6zM12 16v6'
+  tree: 'M12 2l6 8h-3l4 6H5l4-6H6zM12 16v6',
+  plank: 'M2 8h20v8H2zM5 11h6M13 13h6M7 14h3',
+  ruler: 'M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l2 2M13 6l2 2',
+  layers: 'M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5',
+  tag: 'M3 3h8l10 10-8 8L3 11zM7.5 7.5h.01',
+  restart: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5',
+  warn: 'M12 3l10 18H2zM12 10v5M12 18h.01',
+  code: 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16',
+  flask: 'M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 15h9'
 };
 
 export function Icon({ name, size = 22, stroke = 2, class: cls, style }: { name: keyof typeof P | string; size?: number; stroke?: number; class?: string; style?: any }) {
