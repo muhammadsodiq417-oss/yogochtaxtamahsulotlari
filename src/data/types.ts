@@ -132,7 +132,10 @@ export interface OrderLine { productId: string; dona: number; vol: number; unit:
 export interface Order extends Base {
   loadId: string;              // xom yog‘och (qaysi yukdan)
   raw?: string;                // buyruq paytidagi xom yog‘och turi va o‘lchami (masalan "Qarag‘ay, 6 m, 30 sm")
-  inVol: number;               // arraga beriladigan xom yog‘och, mm³ (qo‘lda)
+  inVol: number;               // arraga beriladigan xom yog‘och, mm³ (dona × 1 dona hajmi)
+  inCount?: number;            // necha dona xom yog‘och (1.1.2 dan buyruq donada beriladi)
+  rows?: LoadRow[];            // qaysi o‘lchamdan (yukda o‘lcham/diametr qatorlari bo‘lsa)
+  stdId?: string;              // kesish standarti bo‘yicha berilgan bo‘lsa
   machineId?: string;
   workers: string[];           // arrachilar (employee id); bo‘sh — hamma arrachi
   recipeId?: string;

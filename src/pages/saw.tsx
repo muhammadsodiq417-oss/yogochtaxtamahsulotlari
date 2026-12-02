@@ -16,6 +16,8 @@ import { stdReport, stdInText, stdPay, stdPiece, stdOutVol } from '../domain/sta
 import type { Standard } from '../data/types';
 
 const pct = (a: number, b: number) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0);
+/** 1 dona yog‘ochdan necha dona (bir xonali kasr bilan) */
+const per1 = (n: number, logs: number) => (logs ? String(Math.round((n / logs) * 10) / 10).replace('.', ',') : '—');
 
 /** Buyruq kartasi: nima kiradi → nima chiqadi, reja va haqiqat */
 function OrderCard({ s }: { s: OrderStat }) {
@@ -25,6 +27,15 @@ function OrderCard({ s }: { s: OrderStat }) {
   const load = m.loads.get(o.loadId);
   const who = o.workers.map((w) => m.employees.get(w)?.name).filter(Boolean).join(', ') || 'Istalgan arrachi';
   const lastOpen = s.openBatches.slice().sort((a, b) => b.at - a.at)[0];
+  // Hisob donada: buyruqdagi yog‘och soni (eski buyruqlarda — hajmdan), 1 dona hajmi; haqiqat — tugagan partiyalardan
+  const d = db.value;
+  const inCount = o.inCount || 0;
+  const piece = inCount ? Math.round(o.inVol / inCount) : 0;
+  const doneB = live(d.batches).filter((b) => b.orderId === o.id && b.status === 'done');
+  const doneLogs = doneB.reduce((a, b) => a + b.count, 0);
+  const doneIds = new Set(doneB.map((b) => b.id));
+  const doneOut = new Map<string, number>();
+  for (const out of live(d.outputs)) if (doneIds.has(out.batchId)) doneOut.set(out.productId, (doneOut.get(out.productId) || 0) + out.dona);
   const close = async () => {
     if (!s.complete && !(await ask({ title: 'Buyruqni yopish', text: 'Buyruq hali to‘liq bajarilmagan. Baribir yopasizmi?', ok: 'Yopish' }))) return;
     await update('orders', o.id, { status: 'done', doneAt: Date.now() });
@@ -45,8 +56,14 @@ function OrderCard({ s }: { s: OrderStat }) {
       <div class="io io-in">
         <span class="small muted">Kiradi: xom yog‘och</span>
         <b>{o.raw || rawLabel(load)}</b>
-        <div class="row between small"><span>Buyruq: <b>{fmtVol(o.inVol)}</b></span><span>Arraga berildi: <b>{fmtVol(s.givenVol)}</b>{s.givenCount ? ` (${s.givenCount} ta)` : ''}</span></div>
-        <div class="bar"><span style={`width:${pct(s.givenVol, o.inVol)}%;background:var(--bark)`} /></div>
+        {inCount ? <>
+          <div class="row between small"><span>Buyruq: <b>{fmtInt(inCount)} dona</b> ({fmtVol(o.inVol, 3)})</span><span>Berildi: <b>{fmtInt(s.givenCount)} / {fmtInt(inCount)} dona</b></span></div>
+          <div class="bar"><span style={`width:${pct(s.givenCount, inCount)}%;background:var(--bark)`} /></div>
+          <span class="small muted">1 dona = {fmtVol(piece, 4)} · 1 m³ da {piece ? String(Math.round((1e9 / piece) * 100) / 100).replace('.', ',') : '—'} dona · berilgani {fmtVol(s.givenVol, 3)}</span>
+        </> : <>
+          <div class="row between small"><span>Buyruq: <b>{fmtVol(o.inVol)}</b></span><span>Arraga berildi: <b>{fmtVol(s.givenVol)}</b>{s.givenCount ? ` (${s.givenCount} ta)` : ''}</span></div>
+          <div class="bar"><span style={`width:${pct(s.givenVol, o.inVol)}%;background:var(--bark)`} /></div>
+        </>}
       </div>
       <div class="io io-out">
         <span class="small muted">Chiqadi: tayyor mahsulot</span>
@@ -57,6 +74,7 @@ function OrderCard({ s }: { s: OrderStat }) {
               <div class="row between" style="gap:8px;flex-wrap:nowrap"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{p?.name || '—'}</b><span class="nowrap"><b>{fmtInt(ln.factDona)}</b> / {fmtInt(ln.line.dona)} dona</span></div>
               <div class="bar"><span style={`width:${pct(ln.factDona, ln.line.dona)}%`} /></div>
               <span class="small muted">Reja: {fmtVol(ln.line.vol, 3)} · {fmtLen(ln.line.dona * (p?.l || 0))}{ln.done ? ' · bajarildi' : ` · qoldi ${fmtInt(ln.leftDona)} dona`}</span>
+              {inCount > 0 && <span class="small per-log">1 dona yog‘ochdan: kutilgan <b>{per1(ln.line.dona, inCount)}</b> dona{doneLogs ? <>, haqiqatda <b class={(doneOut.get(ln.line.productId) || 0) / doneLogs < ln.line.dona / inCount - 0.05 ? 'debt' : ''}>{per1(doneOut.get(ln.line.productId) || 0, doneLogs)}</b> ({fmtInt(doneLogs)} dona tugagan)</> : ''}</span>}
             </div>
           );
         })}
@@ -64,7 +82,7 @@ function OrderCard({ s }: { s: OrderStat }) {
       </div>
       {o.note && <div class="small">Izoh: {o.note}</div>}
       <div class="row" style="gap:6px">
-        {can(r, 'batches') && <button class="btn sm pri" onClick={() => openDialog('batch', { orderId: o.id })}><Icon name="saw" size={16} />{Raw()} berish</button>}
+        {can(r, 'batches') && <button class={'btn sm' + (inCount && s.givenCount >= inCount ? '' : ' pri')} onClick={() => openDialog('batch', { orderId: o.id })}><Icon name="saw" size={16} />{Raw()} berish</button>}
         {can(r, 'outputs') && lastOpen && <button class="btn sm" onClick={() => openDialog('output', { batchId: lastOpen.id })}><Icon name="out" size={16} />Mahsulot kiritish</button>}
         {isBoss(r) && <button class="btn sm ghost" onClick={close}>Yopish</button>}
         {isBoss(r) && <button class="btn sm ghost danger" onClick={cancel}>Bekor</button>}

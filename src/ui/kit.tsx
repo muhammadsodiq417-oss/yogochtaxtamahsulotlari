@@ -102,10 +102,11 @@ export function Seg<T extends string>({ value, options, onChange, small, label }
   return <div class={'seg' + (small ? ' sm' : '')} role="group" aria-label={label}>{options.map(([v, l]) => <button type="button" key={v} class={v === value ? 'on' : ''} aria-pressed={v === value} onClick={() => onChange(v)}>{l}</button>)}</div>;
 }
 
-export function Select({ value, onChange, options, id, placeholder }: { value: string; onChange: (v: string) => void; options: [string, string][]; id?: string; placeholder?: string }) {
+/** required: bo‘sh qator (placeholder) faqat ko‘rsatma, uni tanlab bo‘lmaydi */
+export function Select({ value, onChange, options, id, placeholder, required }: { value: string; onChange: (v: string) => void; options: [string, string][]; id?: string; placeholder?: string; required?: boolean }) {
   return (
     <select id={id} class="inp" value={value} onChange={(e) => onChange((e.target as HTMLSelectElement).value)}>
-      {placeholder !== undefined && <option value="">{placeholder}</option>}
+      {placeholder !== undefined && <option value="" disabled={required}>{placeholder}</option>}
       {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
     </select>
   );

@@ -20,8 +20,8 @@ import { go } from './router';
 const PAYS: [PayMethod, string][] = Object.entries(PAY_LABEL) as any;
 const CURS: [Cur, string][] = [['UZS', 'so‘m'], ['USD', '$']];
 
-function Foot({ onSave, label = 'Saqlash', disabled, busy }: { onSave: () => void; label?: string; disabled?: boolean; busy?: boolean }) {
-  return <><button class="btn" onClick={closeDialog}>Bekor qilish</button><button class="btn pri" disabled={disabled || busy} onClick={onSave}>{busy ? 'Saqlanmoqda…' : label}</button></>;
+function Foot({ onSave, label = 'Saqlash', disabled, busy, onCancel }: { onSave: () => void; label?: string; disabled?: boolean; busy?: boolean; onCancel?: () => void }) {
+  return <><button class="btn" onClick={onCancel || closeDialog}>Bekor qilish</button><button class="btn pri" disabled={disabled || busy} onClick={onSave}>{busy ? 'Saqlanmoqda…' : label}</button></>;
 }
 function useBusy(): [boolean, (fn: () => Promise<void>) => Promise<void>] {
   const [b, setB] = useState(false);
@@ -60,6 +60,13 @@ function BatchForm({ orderId }: { orderId?: string }) {
   const ost = orderStats(db.value);
   const orders = visibleOrders([...ost.values()].filter((x) => x.order.status === 'open' && st.get(x.order.loadId)?.restCount).map((x) => x.order), { role: role.value, empId: me.empId, machineIds: me.machineIds });
   const o0 = orderId ? ost.get(orderId)?.order : undefined;
+  /** Buyruqdagi hali berilmagan dona (o‘lcham qatori bo‘yicha) */
+  const orderLeft0 = (o?: typeof o0) => (o?.inCount ? Math.max(0, o.inCount - (ost.get(o.id)?.givenCount || 0)) : 0);
+  const orderPick = (o?: typeof o0): Record<number, number> => {
+    const left = orderLeft0(o);
+    const r = o?.rows?.[0] && st.get(o.loadId)?.restRows.find((x) => x.d === o.rows![0].d);
+    return r && left ? { [r.d]: Math.min(left, r.n) } : {};
+  };
   const [oid, setOid] = useState(o0?.id || '');
   const [loadId, setLoadId] = useState(o0?.loadId || loads[0]?.load.id || '');
   const [machineId, setMachineId] = useState((o0?.machineId && machines.some((m) => m.id === o0.machineId) ? o0.machineId : '') || machines[0]?.id || '');
@@ -70,13 +77,13 @@ function BatchForm({ orderId }: { orderId?: string }) {
     setOid(id);
     const o = ost.get(id)?.order;
     if (!o) return;
-    setLoadId(o.loadId); setPick({}); setManVol(null);
+    setLoadId(o.loadId); setPick(orderPick(o)); setManVol(null); if (orderLeft0(o)) setCount(orderLeft0(o));
     if (o.machineId && machines.some((m) => m.id === o.machineId)) setMachineId(o.machineId);
     if (o.workers.length) setWorkers(o.workers);
   };
   const s = st.get(loadId);
-  const [pick, setPick] = useState<Record<number, number>>({});
-  const [count, setCount] = useState(1);
+  const [pick, setPick] = useState<Record<number, number>>(() => orderPick(o0));
+  const [count, setCount] = useState(orderLeft0(o0) || 1);
   const [manVol, setManVol] = useState<number | null>(null);
   const [at, setAt] = useState(Date.now());
   const [busy, run] = useBusy();
@@ -227,10 +234,13 @@ const UNITS: [SellUnit, string][] = [['m3', 'm³'], ['metr', 'metr'], ['dona', '
 const unitScale = (u: SellUnit) => (u === 'm3' ? 9 : u === 'metr' ? 3 : 0);
 const fmt1 = (x: number) => fmtScaled(Math.round(x * 10), 1, 1, true);
 
+/** Arradan chiqadigan mahsulotlar: faqat o‘lchami bor yog‘och mahsuloti (qurilish mollari arradan chiqmaydi) */
+const woodProducts = () => activeProducts.value.filter((p) => !isGoods(p) && productPiece(p) > 0);
 /** Qator hajmi: round — butun donaga (buyruq), aks holda aniq (andoza normasi) */
 function lineCalc(p: Product | undefined, l: LineDraft, round: boolean) {
-  if (!p || !l.qty || l.qty <= 0) return null;
+  if (!p || !l.qty || l.qty <= 0 || isGoods(p)) return null;
   const pv = productPiece(p);
+  if (!pv) return null;
   if (round) { const q = qtyFrom(p, l.unit, l.qty); return { dona: q.dona, vol: q.vol, len: q.len }; }
   const vol = exactVol(p, l.unit, l.qty);
   return { dona: pv ? vol / pv : 0, vol, len: p.t * p.w ? vol / (p.t * p.w) : 0 };
@@ -242,8 +252,8 @@ function reUnit(p: Product | undefined, l: LineDraft, unit: SellUnit, round: boo
   const qty = unit === 'm3' ? Math.round(c.vol) : unit === 'metr' ? Math.round(c.len) : Math.round(c.dona);
   return { ...l, unit, qty };
 }
-function LinesEditor({ lines, onChange, base, round, baseLabel }: { lines: LineDraft[]; onChange: (l: LineDraft[]) => void; base: number; round: boolean; baseLabel: string }) {
-  const prods = activeProducts.value;
+function LinesEditor({ lines, onChange, base, round, baseLabel, onNew, defUnit = 'm3' }: { lines: LineDraft[]; onChange: (l: LineDraft[]) => void; base: number; round: boolean; baseLabel: string; onNew?: (i: number) => void; defUnit?: SellUnit }) {
+  const prods = woodProducts();
   const pm = maps.value.products;
   const set = (i: number, patch: Partial<LineDraft>) => onChange(lines.map((x, k) => (k === i ? { ...x, ...patch } : x)));
   return (
@@ -255,25 +265,29 @@ function LinesEditor({ lines, onChange, base, round, baseLabel }: { lines: LineD
           <div key={i} class="panel line-ed stack" style="gap:8px">
             <div class="row" style="gap:8px;flex-wrap:nowrap">
               <span class="ln-no">{i + 1}</span>
-              <div class="grow"><Select value={l.productId} onChange={(v) => set(i, { productId: v })} placeholder="Mahsulotni tanlang" options={prods.map((x) => [x.id, x.name])} /></div>
+              <div class="grow"><Select required value={prods.some((x) => x.id === l.productId) ? l.productId : ''} onChange={(v) => (v === '+' ? onNew?.(i) : set(i, { productId: v }))} placeholder="Mahsulotni tanlang" options={[...prods.map((x) => [x.id, x.name] as [string, string]), ...(onNew ? [['+', '+ Yangi mahsulot qo‘shish'] as [string, string]] : [])]} /></div>
               {lines.length > 1 && <button type="button" class="icon-btn" aria-label="Qatorni olib tashlash" onClick={() => onChange(lines.filter((_, k) => k !== i))}><Icon name="close" size={18} /></button>}
             </div>
             <div class="grid2">
               <Seg small value={l.unit} onChange={(u) => set(i, reUnit(p, l, u, round))} options={UNITS} label="O‘lchov birligi" />
               <NumInput value={l.qty} onValue={(v) => set(i, { qty: v })} scale={unitScale(l.unit)} maxDec={l.unit === 'm3' ? 3 : l.unit === 'metr' ? 2 : 0} unit={l.unit === 'm3' ? 'm³' : l.unit === 'metr' ? 'm' : 'dona'} placeholder="0" />
             </div>
+            {l.productId && p && !prods.some((x) => x.id === l.productId) && <div class="alert warn">“{p.name}” arradan chiqmaydi (o‘lchami yo‘q). Yog‘och mahsulotini tanlang.</div>}
             {c && <div class="small muted">= {round ? fmtInt(c.dona) : fmt1(c.dona)} dona · {fmtLen(Math.round(c.len))} · {fmtVol(c.vol, 3)}{base > 0 ? ` · ${baseLabel}ning ${Math.round((c.vol / base) * 1000) / 10}%` : ''}</div>}
           </div>
         );
       })}
-      <button type="button" class="btn sm ghost" onClick={() => onChange([...lines, { productId: '', unit: 'm3', qty: null }])}><Icon name="plus" size={16} />Yana mahsulot</button>
+      {!prods.length && <div class="alert warn">Yog‘och mahsuloti yo‘q.{onNew ? ' Ro‘yxatdan “+ Yangi mahsulot qo‘shish”ni tanlang.' : ''}</div>}
+      <button type="button" class="btn sm ghost" onClick={() => onChange([...lines, { productId: '', unit: defUnit, qty: null }])}><Icon name="plus" size={16} />Yana mahsulot</button>
     </div>
   );
 }
-const defaultLines = (): LineDraft[] => { const ps = activeProducts.value; return [0, 1].map((k) => ({ productId: ps[k]?.id || '', unit: 'm3' as SellUnit, qty: null })); };
+const defaultLines = (unit: SellUnit = 'm3'): LineDraft[] => { const ps = woodProducts(); return [0, 1].map((k) => ({ productId: ps[k]?.id || '', unit, qty: null })); };
 function linesError(lines: LineDraft[], base: number, round: boolean): string {
   const pm = maps.value.products;
   const filled = lines.filter((l) => l.productId && l.qty && l.qty > 0);
+  const bad = filled.find((l) => { const p = pm.get(l.productId); return !p || isGoods(p) || !productPiece(p); });
+  if (bad) return `“${pm.get(bad.productId)?.name || 'Mahsulot'}” arradan chiqmaydi: yog‘och mahsulotini tanlang`;
   if (!filled.length) return 'Kamida bitta mahsulot va miqdorini kiriting';
   if (lines.some((l) => !l.productId && l.qty)) return 'Mahsulotni tanlang';
   const ids = filled.map((l) => l.productId);
@@ -285,17 +299,21 @@ function linesError(lines: LineDraft[], base: number, round: boolean): string {
 }
 
 /* ---------- Andoza: 1 m³ xom yog‘ochdan nima chiqadi ---------- */
-function RecipeForm({ id }: { id?: string }) {
+type RecipeDraft = { species: string; lines: LineDraft[]; name: string };
+function RecipeForm({ id, draft }: { id?: string; draft?: RecipeDraft }) {
   const cur = id ? db.value.recipes.find((x) => x.id === id) : null;
   const pm = maps.value.products;
-  const [species, setSpecies] = useState(cur?.species || settings.value.species?.[0] || '');
-  const [lines, setLines] = useState<LineDraft[]>(cur ? cur.outs.map((o) => ({ productId: o.productId, unit: o.unit, qty: o.qty })) : defaultLines());
-  const [name, setName] = useState(cur?.name || '');
+  const [species, setSpecies] = useState(draft?.species ?? (cur?.species || settings.value.species?.[0] || ''));
+  const [lines, setLines] = useState<LineDraft[]>(draft?.lines || (cur ? cur.outs.map((o) => ({ productId: o.productId, unit: o.unit, qty: o.qty })) : defaultLines()));
+  const [name, setName] = useState(draft?.name ?? (cur?.name || ''));
   const [busy, run] = useBusy();
   const filled = lines.filter((l) => l.productId && l.qty && l.qty > 0);
   const auto = `${species || 'Yog‘och'} → ${filled.map((l) => (pm.get(l.productId)?.name || '').split(' ')[0]).join(' + ') || '…'}`;
   const total = filled.reduce((a, l) => a + (lineCalc(pm.get(l.productId), l, false)?.vol || 0), 0);
   const err = linesError(lines, M3, false) || (!id && db.value.recipes.some((r) => !r.del && r.name === (name.trim() || auto)) ? 'Bu nomli andoza bor' : '');
+  // Yangi mahsulot qo‘shilib, andozaga qaytiladi (kiritilganlar saqlanadi)
+  const back = (ls: LineDraft[]) => openDialog('recipe', { id, draft: { species, lines: ls, name } });
+  const onNew = (i: number) => openDialog('product', { onSaved: (pid: string) => back(lines.map((l, k) => (k === i ? { ...l, productId: pid } : l))), onCancel: () => back(lines) });
   const save = () => run(async () => {
     if (err) throw new Error(err);
     const outs: RecipeOut[] = filled.map((l) => ({ productId: l.productId, unit: l.unit, qty: l.qty!, per: Math.round(lineCalc(pm.get(l.productId), l, false)!.vol) }));
@@ -309,7 +327,7 @@ function RecipeForm({ id }: { id?: string }) {
       <p class="small muted" style="margin:0">Bir marta yozib qo‘ying: <b>1 m³ xom yog‘ochdan</b> qaysi mahsulot qancha chiqadi. Buyruq berganda shu andoza bo‘yicha o‘zi hisoblanadi.</p>
       <Field label="Yog‘och turi"><Select value={species} onChange={setSpecies} placeholder="Har qanday" options={(settings.value.species || []).map((s) => [s, s])} /></Field>
       <div class="muted small">1 m³ xom yog‘ochdan chiqadi:</div>
-      <LinesEditor lines={lines} onChange={setLines} base={M3} round={false} baseLabel="1 m³" />
+      <LinesEditor lines={lines} onChange={setLines} base={M3} round={false} baseLabel="1 m³" onNew={isBoss(role.value) ? onNew : undefined} />
       <div class="panel tint stack" style="gap:2px">
         <Kv k="Tayyor mahsulot" v={`${fmtVol(total, 3)} (${Math.round((total / M3) * 1000) / 10}%)`} />
         <Kv k="Otxod va qipiq" v={fmtVol(Math.max(0, M3 - total), 3)} />
@@ -320,69 +338,123 @@ function RecipeForm({ id }: { id?: string }) {
   );
 }
 
-/* ---------- Arrachiga buyruq ---------- */
-function OrderForm({ loadId: load0 }: { loadId?: string }) {
+/* ---------- Arrachiga buyruq: necha DONA xom yog‘ochdan nima chiqarish ---------- */
+type OrderDraft = { src: string; count: number; workers: string[]; machineId: string; tpl: string; lines: LineDraft[]; note: string };
+const dec1 = (x: number) => String(Math.round(x * 10) / 10).replace('.', ',');
+const dec2 = (x: number) => String(Math.round(x * 100) / 100).replace('.', ',');
+/** Mahsulot arradan chiqadimi (yog‘och, o‘lchami bor) */
+const sawable = (p?: Product) => !!p && !p.del && !isGoods(p) && productPiece(p) > 0;
+function OrderForm({ loadId: load0, draft }: { loadId?: string; draft?: OrderDraft }) {
   const st = loadStats(db.value);
   const ost = orderStats(db.value);
   const loads = [...st.values()].filter((s) => s.restVol > 0 && s.restCount > 0).sort((a, b) => b.load.at - a.load.at);
   const pm = maps.value.products;
-  const recipes = live(db.value.recipes).filter((r) => r.active);
+  // Faqat to‘g‘ri andoza va standartlar: mahsuloti arradan chiqadigan (0% li andoza ro‘yxatga chiqmaydi)
+  const recipes = live(db.value.recipes).filter((r) => r.active && recipeShare(r.outs) > 0 && r.outs.some((o) => sawable(pm.get(o.productId))));
+  const stds = live(db.value.standards).filter((x) => x.active && x.outs.some((o) => o.n > 0 && sawable(pm.get(o.productId))));
   const machines = activeMachines.value;
   const emps = activeEmployees.value;
-  const reserved = (lid: string) => [...ost.values()].filter((x) => x.order.loadId === lid && x.order.status === 'open').reduce((a, x) => a + Math.max(0, x.order.inVol - x.givenVol), 0);
-  const freeOf = (lid: string) => { const s = st.get(lid); return s ? Math.max(0, s.restVol - reserved(lid)) : 0; };
-  const [loadId, setLoadId] = useState(load0 || loads[0]?.load.id || '');
-  const s = st.get(loadId);
-  const [inVol, setInVol] = useState<number | null>(() => { const f = freeOf(loadId); return f > 0 ? f : s?.restVol ?? null; });
-  const [workers, setWorkers] = useState<string[]>([]);
-  const [machineId, setMachineId] = useState('');
-  const pickRecipe0 = () => { const sp = s?.load.species; return (recipes.find((r) => r.species === sp) || recipes.find((r) => !r.species) || recipes[0])?.id || ''; };
-  const [recipeId, setRecipeId] = useState(pickRecipe0);
-  const fromRecipe = (rid: string, vol: number | null): LineDraft[] => {
-    const r = recipes.find((x) => x.id === rid);
-    if (!r || !vol) return r ? r.outs.map((o) => ({ productId: o.productId, unit: o.unit, qty: null })) : defaultLines();
-    return planFromRecipe(vol, r.outs, pm).map((l) => ({ productId: l.productId, unit: l.unit, qty: l.qty }));
+  // Manba: yuk va o‘lcham qatori ("yukId|d"); qatorsiz yukda "yukId|"
+  const srcs: { key: string; s: (typeof loads)[number]; row?: LoadRow; label: string }[] = [];
+  for (const x of loads) {
+    if (hasRows(x.load)) { for (const r of x.restRows) if (r.n > 0) srcs.push({ key: `${x.load.id}|${r.d}`, s: x, row: r, label: `${x.load.species || Raw()}, ${rowText(x.load, r)} · qoldi ${r.n} dona` }); }
+    else srcs.push({ key: `${x.load.id}|`, s: x, label: `${rawLabel(x.load)} · qoldi ${x.restCount} dona` });
+  }
+  const srcOf = (key: string) => srcs.find((x) => x.key === key);
+  const maxOf = (key: string) => { const x = srcOf(key); return x ? (x.row ? x.row.n : x.s.restCount) : 0; };
+  const pieceOf = (key: string) => { const x = srcOf(key); return !x ? 0 : x.row ? rowPiece(x.s.load, x.row) : x.s.load.count ? Math.round(x.s.load.vol / x.s.load.count) : 0; };
+  // Boshqa ochiq buyruqlarga ajratilgan, hali berilmagan dona (shu yuk va o‘lcham)
+  const reservedOf = (key: string) => {
+    const [lid, d] = key.split('|');
+    let n = 0;
+    for (const x of ost.values()) {
+      const o = x.order;
+      if (o.status !== 'open' || o.loadId !== lid || !o.inCount) continue;
+      const od = o.rows?.[0]?.d;
+      if (d && od !== undefined && String(od) !== d) continue;
+      n += Math.max(0, o.inCount - x.givenCount);
+    }
+    return n;
   };
-  const [lines, setLines] = useState<LineDraft[]>(() => fromRecipe(recipeId, inVol));
-  const [note, setNote] = useState('');
+  const freeOf = (key: string) => Math.max(0, maxOf(key) - reservedOf(key));
+  const firstKey = (srcs.find((x) => x.s.load.id === load0 && freeOf(x.key) > 0) || srcs.find((x) => freeOf(x.key) > 0) || srcs[0])?.key || '';
+  const tplFor = (key: string) => {
+    const x = srcOf(key);
+    const sd = x?.row && x.s.load.method === 'size' ? stds.find((t) => stdFits(t, x.row!)) : undefined;
+    if (sd) return 's:' + sd.id;
+    const sp = x?.s.load.species;
+    const r = recipes.find((y) => y.species === sp) || recipes.find((y) => !y.species);
+    return r ? 'r:' + r.id : '';
+  };
+  // Reja donada: standart — 1 dona yog‘ochdan × son; andoza — hajm bo‘yicha, eng yaqin butun donaga
+  const fromTpl = (t: string, n: number, vol: number): LineDraft[] => {
+    if (t.startsWith('s:')) {
+      const sd = stds.find((x) => x.id === t.slice(2));
+      if (sd) return sd.outs.filter((o) => sawable(pm.get(o.productId))).map((o) => ({ productId: o.productId, unit: 'dona' as SellUnit, qty: o.n * n }));
+    }
+    if (t.startsWith('r:')) {
+      const r = recipes.find((x) => x.id === t.slice(2));
+      const pl = r && vol ? planFromRecipe(vol, r.outs, pm) : [];
+      if (pl.length) return pl.map((l) => ({ productId: l.productId, unit: 'dona' as SellUnit, qty: l.dona }));
+    }
+    return defaultLines('dona');
+  };
+  const [src, setSrc] = useState(draft?.src ?? firstKey);
+  const [count, setCountRaw] = useState<number>(draft?.count ?? (freeOf(src) || 1));
+  const [tpl, setTpl] = useState(draft?.tpl ?? tplFor(src));
+  const [lines, setLines] = useState<LineDraft[]>(draft?.lines || (() => fromTpl(tpl, count, pieceOf(src) * count)));
+  const [workers, setWorkers] = useState<string[]>(draft?.workers || []);
+  const [machineId, setMachineId] = useState(draft?.machineId || '');
+  const [note, setNote] = useState(draft?.note || '');
   const [busy, run] = useBusy();
-  const base = inVol || 0;
+  const cur = srcOf(src);
+  const s = cur?.s;
+  const piece = pieceOf(src);
+  const max = maxOf(src), reserved = reservedOf(src);
+  const inVol = piece * count;
+  const setCount = (n: number) => { const v = Math.max(1, max ? Math.min(n, max) : n); setCountRaw(v); if (tpl) setLines(fromTpl(tpl, v, piece * v)); };
+  const pickSrc = (key: string) => { const n = freeOf(key) || 1; const t = tplFor(key) || tpl; setSrc(key); setCountRaw(n); setTpl(t); setLines(fromTpl(t, n, pieceOf(key) * n)); };
   // Reja butun donada saqlanadi; hajm va metr shu donadan (arrachi dona sanaydi)
-  const plan: OrderLine[] = lines.filter((l) => l.productId && l.qty && l.qty > 0 && pm.get(l.productId)).map((l) => { const p = pm.get(l.productId)!; return lineOf(p, l.unit, lineCalc(p, l, true)!.dona); });
+  const plan: OrderLine[] = lines.flatMap((l) => { const p = pm.get(l.productId); const c = p && l.qty && l.qty > 0 ? lineCalc(p, l, true) : null; return p && c && c.dona > 0 ? [lineOf(p, l.unit, c.dona)] : []; });
   const outVol = plan.reduce((a, l) => a + l.vol, 0);
-  const free = freeOf(loadId);
-  const err = !s ? 'Xom yog‘ochni tanlang' : !inVol || inVol <= 0 ? 'Arraga qancha xom yog‘och berilishini kiriting' : inVol > s.restVol ? `Omborda faqat ${fmtVol(s.restVol, 3)} qolgan` : linesError(lines, base, true);
-  const setVol = (v: number | null) => { setInVol(v); if (recipeId) setLines(fromRecipe(recipeId, v)); };
+  const err = !cur || !s ? 'Xom yog‘ochni tanlang' : count <= 0 ? 'Necha dona yog‘och berilishini kiriting' : count > max ? `Omborda faqat ${max} dona qolgan` : !piece ? 'Bu yog‘ochning 1 dona hajmi noma’lum' : inVol > s.restVol ? `Omborda faqat ${fmtVol(s.restVol, 3)} qolgan` : linesError(lines, inVol, true);
+  const back = (ls: LineDraft[]) => openDialog('order', { loadId: load0, draft: { src, count, workers, machineId, tpl: '', lines: ls, note } });
+  const onNew = (i: number) => openDialog('product', { onSaved: (pid: string) => back(lines.map((l, k) => (k === i ? { ...l, productId: pid } : l))), onCancel: () => back(lines) });
   const save = () => run(async () => {
     if (err) throw new Error(err);
-    await put('orders', { loadId, raw: rawLabel(s!.load, s!.restRows), inVol: inVol!, workers, ...(machineId ? { machineId } : {}), ...(recipeId ? { recipeId } : {}), lines: plan, status: 'open', note: note.trim() });
+    const label = rawLabel(s!.load, cur!.row ? [cur!.row] : s!.restRows);
+    await put('orders', { loadId: s!.load.id, raw: label, inVol, inCount: count, ...(cur!.row ? { rows: [{ ...cur!.row, n: count, vol: inVol }] } : {}), workers, ...(machineId ? { machineId } : {}), ...(tpl.startsWith('r:') ? { recipeId: tpl.slice(2) } : {}), ...(tpl.startsWith('s:') ? { stdId: tpl.slice(2) } : {}), lines: plan, status: 'open', note: note.trim() });
     const who = workers.map((w) => maps.value.employees.get(w)?.name).filter(Boolean).join(', ') || 'arrachilar';
-    await logEvent('buyruq', `Buyruq (${who}): ${rawLabel(s!.load, s!.restRows)} ${fmtVol(inVol!)} → ${plan.map((l) => `${pm.get(l.productId)?.name} ${fmtInt(l.dona)} dona`).join(', ')}`);
+    await logEvent('buyruq', `Buyruq (${who}): ${label} ${count} dona (${fmtVol(inVol)}) → ${plan.map((l) => `${pm.get(l.productId)?.name} ${fmtInt(l.dona)} dona`).join(', ')}`);
     toast('Buyruq berildi'); closeDialog();
   });
   if (!loads.length) return <Sheet title="Arrachiga buyruq" onClose={closeDialog}><div class="empty"><b>Omborda xom yog‘och yo‘q</b><span>Avval yuk qabul qiling.</span>{can(role.value, 'loads') && <button class="btn pri" onClick={() => { closeDialog(); go('loads/new'); }}>Yuk qabul qilish</button>}</div></Sheet>;
-  if (!activeProducts.value.length) return <Sheet title="Arrachiga buyruq" onClose={closeDialog}><div class="empty"><b>Mahsulotlar ro‘yxati bo‘sh</b><span>Avval taxta, brus kabi mahsulotlarni o‘lchami bilan qo‘shing.</span><button class="btn pri" onClick={() => openDialog('product')}>Mahsulot qo‘shish</button></div></Sheet>;
+  const shortName = (pid: string) => (pm.get(pid)?.name || '').split(' ')[0];
   return (
     <Sheet title="Arrachiga buyruq" onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} label="Buyruq berish" />}>
-      <Field label="1. Qaysi xom yog‘ochdan"><Select value={loadId} onChange={(v) => { setLoadId(v); const f = freeOf(v) || st.get(v)?.restVol || null; setInVol(f); const sp = st.get(v)?.load.species; const rid = (recipes.find((r) => r.species === sp) || recipes.find((r) => !r.species))?.id || recipeId; setRecipeId(rid); setLines(fromRecipe(rid, f)); }} options={loads.map((x) => [x.load.id, `${rawLabel(x.load, x.restRows)} · qoldi ${fmtVol(x.restVol)}, ${x.restCount} ta`])} /></Field>
-      <Field label="2. Arraga qancha beriladi" hint={s ? `Omborda ${fmtVol(s.restVol, 3)} (${s.restCount} ta)${free < s.restVol ? `, boshqa buyruqlarga ajratilmagani ${fmtVol(free, 3)}` : ''}` : ''}><NumInput value={inVol} onValue={setVol} scale={9} maxDec={3} unit="m³" /></Field>
+      <Field label="1. Qaysi xom yog‘ochdan"><Select value={src} onChange={pickSrc} options={srcs.map((x) => [x.key, x.label])} /></Field>
+      <Field label="2. Arraga necha dona beriladi" hint={s ? `Omborda ${max} dona${reserved ? `, shundan ${reserved} donasi boshqa buyruqlarga ajratilgan` : ''}` : ''}><Stepper value={count} min={1} onValue={setCount} /></Field>
+      {piece > 0 && <div class="small muted" style="margin-top:-6px">{fmtInt(count)} dona × {fmtVol(piece, 4)} = <b>{fmtVol(inVol, 3)}</b></div>}
+      {count > max - reserved && reserved > 0 && count <= max && <div class="alert warn">Boshqa buyruqlarga ajratilgan yog‘ochdan ham olinyapti. Kerak bo‘lsa baribir berish mumkin.</div>}
       <Field label="3. Kimga" hint="Tanlanmasa, istalgan arrachi bajaradi">
         <div class="row" style="gap:6px">{emps.map((e) => { const on = workers.includes(e.id); return <button type="button" key={e.id} class={'chip ' + (on ? 'saw' : 'neutral')} style="height:38px;padding:0 14px;cursor:pointer;border:0" aria-pressed={on} onClick={() => setWorkers(on ? workers.filter((x) => x !== e.id) : [...workers, e.id])}>{on && <Icon name="check" size={14} />}{e.name}</button>; })}{!emps.length && <span class="muted small">Hodimlar bo‘limida arrachilarni qo‘shing</span>}</div>
       </Field>
       {machines.length > 1 && <Field label="Stanok"><Seg value={machineId} onChange={setMachineId} options={[['', 'Istalgan'], ...machines.map((m) => [m.id, m.name] as [string, string])]} /></Field>}
-      <Field label="4. Nima chiqishi kerak" hint={recipes.length ? 'Andoza tanlansa, miqdor o‘zi hisoblanadi. Xohlasangiz qo‘lda o‘zgartiring.' : 'Andozalarni Sozlamalar → Mahsulot va stanok bo‘limida yozib qo‘yish mumkin.'}>
-        {recipes.length > 0 && <Select value={recipeId} onChange={(v) => { setRecipeId(v); if (v) setLines(fromRecipe(v, inVol)); }} placeholder="Andozasiz, qo‘lda kiritaman" options={recipes.map((r) => [r.id, `${r.name} (${Math.round(recipeShare(r.outs) * 100)}%)`])} />}
+      <Field label="4. Nima chiqishi kerak (dona)" hint={stds.length || recipes.length ? 'Standart yoki andoza tanlansa, soni o‘zi hisoblanadi. Xohlasangiz qo‘lda o‘zgartiring.' : 'Kesish standarti (1 dona yog‘ochdan nechta mahsulot) Arra sexida yoziladi.'}>
+        {(stds.length > 0 || recipes.length > 0) && <Select value={tpl} onChange={(v) => { setTpl(v); if (v) setLines(fromTpl(v, count, inVol)); }} placeholder="Qo‘lda kiritaman" options={[...stds.map((x) => ['s:' + x.id, `Standart: ${x.name} (1 dona → ${x.outs.filter((o) => o.n > 0).map((o) => `${o.n} ${shortName(o.productId)}`).join(' + ')})`] as [string, string]), ...recipes.map((r) => ['r:' + r.id, `Andoza: ${r.name} (${Math.round(recipeShare(r.outs) * 100)}%)`] as [string, string])]} />}
       </Field>
-      <LinesEditor lines={lines} onChange={(l) => { setLines(l); if (recipeId) setRecipeId(''); }} base={base} round baseLabel="xom yog‘och" />
-      {base > 0 && (
-        <div class="panel tint stack" style="gap:2px">
-          <Kv k="Kiradi (xom yog‘och)" v={fmtVol(base, 3)} />
-          <Kv k="Chiqadi (tayyor mahsulot)" v={`${fmtVol(outVol, 3)} (${Math.round((outVol / base) * 1000) / 10}%)`} />
-          <Kv k="Otxod va qipiq" v={fmtVol(Math.max(0, base - outVol), 3)} />
+      <LinesEditor lines={lines} onChange={(l) => { setLines(l); if (tpl) setTpl(''); }} base={inVol} round baseLabel="xom yog‘och" onNew={isBoss(role.value) ? onNew : undefined} defUnit="dona" />
+      {inVol > 0 && (
+        <div class="panel tint stack order-calc" style="gap:2px" aria-label="Buyruq hisobi">
+          <Kv k="Kiradi (xom yog‘och)" v={`${fmtInt(count)} dona × ${fmtVol(piece, 4)} = ${fmtVol(inVol, 3)}`} />
+          <Kv k="1 m³ da" v={`${dec2(M3 / piece)} dona yog‘och`} />
+          {plan.map((l) => <Kv key={l.productId} k={`Kutilmoqda: ${pm.get(l.productId)?.name || ''}`} v={`${fmtInt(l.dona)} dona (1 dona yog‘ochdan ${dec1(l.dona / count)})`} />)}
+          <Kv k="Chiqadi (tayyor mahsulot)" v={`${fmtVol(outVol, 3)} (${Math.round((outVol / inVol) * 1000) / 10}%)`} />
+          <Kv k="Otxod va qipiq" v={fmtVol(Math.max(0, inVol - outVol), 3)} />
         </div>
       )}
       <Field label="Izoh"><input class="inp" value={note} placeholder="Masalan: avval brusni chiqaring" onInput={(e) => setNote((e.target as HTMLInputElement).value)} /></Field>
-      {err && (inVol || lines.some((l) => l.qty)) && <div class="alert">{err}</div>}
+      {err && <div class="alert">{err}</div>}
     </Sheet>
   );
 }
@@ -483,7 +555,7 @@ function PartyForm({ kind, id }: { kind: 'client' | 'supplier'; id?: string }) {
 
 /* ---------- Mahsulot ---------- */
 const KINDS = ['Taxta', 'Brus', 'Reyka', 'Pol taxtasi', 'Vagonka', 'Gorbil', 'Boshqa'];
-function ProductForm({ id, goods, onSaved }: { id?: string; goods?: boolean; onSaved?: (id: string) => void }) {
+function ProductForm({ id, goods, onSaved, onCancel }: { id?: string; goods?: boolean; onSaved?: (id: string) => void; onCancel?: () => void }) {
   const cur = id ? db.value.products.find((x) => x.id === id) : null;
   const cats = categories.value;
   const [pk, setPk] = useState<'wood' | 'goods'>(cur?.kind || (goods ? 'goods' : 'wood'));
@@ -541,7 +613,7 @@ function ProductForm({ id, goods, onSaved }: { id?: string; goods?: boolean; onS
     onSaved?.(pid);
   });
   return (
-    <Sheet title={id ? 'Mahsulotni tahrirlash' : isG ? 'Yangi tovar' : 'Yangi mahsulot'} onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} />}>
+    <Sheet title={id ? 'Mahsulotni tahrirlash' : isG ? 'Yangi tovar' : 'Yangi mahsulot'} onClose={onCancel || closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} onCancel={onCancel} />}>
       {!id && <Seg value={pk} onChange={pickKind} label="Turi" options={[['wood', 'Yog‘och mahsuloti (arradan)'], ['goods', 'Qurilish mollari (tovar)']]} />}
       <Field label="Kategoriya"><Picker value={cat} onChange={setCat} items={cats.map((c) => ({ id: c, name: c }))} placeholder="Kategoriyani tanlang" addLabel="Yangi kategoriya" onAdd={isBoss(role.value) ? addCat : undefined} /></Field>
       {isG ? (
@@ -825,7 +897,7 @@ function StandardForm({ id, then, draft }: { id?: string; then?: 'cut'; draft?: 
     toast('Standart saqlandi');
     if (then === 'cut') openDialog('cut', { stdId: sid }); else closeDialog();
   });
-  const newProduct = (key: string) => openDialog('product', { onSaved: (pid: string) => openDialog('standard', { id, then, draft: { ...f, outs: f.outs.map((o) => (o.key === key ? { ...o, productId: pid } : o)) } }) });
+  const newProduct = (key: string) => openDialog('product', { onSaved: (pid: string) => openDialog('standard', { id, then, draft: { ...f, outs: f.outs.map((o) => (o.key === key ? { ...o, productId: pid } : o)) } }), onCancel: () => openDialog('standard', { id, then, draft: f }) });
   return (
     <Sheet title={id ? 'Standartni tahrirlash' : 'Yangi kesish standarti'} onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} label={then === 'cut' ? 'Saqlash va davom etish' : 'Saqlash'} />}>
       <p class="small muted" style="margin:0">Bir marta yozing: <b>1 dona kirgan yog‘och nechta mahsulotga bo‘linadi</b>. Keyin “Arraladim” oynasida ro‘yxatdan tanlanadi — siz faqat necha dona arralanganini kiritasiz.</p>
@@ -847,7 +919,7 @@ function StandardForm({ id, then, draft }: { id?: string; then?: 'cut'; draft?: 
           return (
             <div key={o.key} class="stack" style="gap:6px;padding-bottom:8px;border-bottom:1px solid var(--line-2)">
               <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end">
-                <Field label="Mahsulot"><Select value={o.productId} onChange={(v) => (v === '+' ? newProduct(o.key) : setOut(o.key, { productId: v }))} placeholder="Tanlang" options={[...woods.map((x) => [x.id, x.name] as [string, string]), ...(isBoss(role.value) ? [['+', '+ Yangi mahsulot'] as [string, string]] : [])]} /></Field>
+                <Field label="Mahsulot"><Select required value={o.productId} onChange={(v) => (v === '+' ? newProduct(o.key) : setOut(o.key, { productId: v }))} placeholder="Tanlang" options={[...woods.map((x) => [x.id, x.name] as [string, string]), ...(isBoss(role.value) ? [['+', '+ Yangi mahsulot'] as [string, string]] : [])]} /></Field>
                 {f.outs.length > 1 && <button type="button" class="icon-btn" aria-label="Qatorni o‘chirish" onClick={() => set({ outs: f.outs.filter((x) => x.key !== o.key) })}><Icon name="trash" size={18} /></button>}
               </div>
               <div class="grid2"><Field label="1 dona yog‘ochdan, dona"><Stepper value={o.n} min={0} onValue={(v) => setOut(o.key, { n: v })} /></Field>

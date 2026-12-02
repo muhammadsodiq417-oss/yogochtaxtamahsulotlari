@@ -240,7 +240,7 @@ def run(viewport, tag):
         page.locator('.sheet .row', has_text='30 sm').locator('button[aria-label="Ko‘paytirish"]').click()
         page.get_by_role('button', name='Arraga berish', exact=True).click()
         toast_has(page, 'Arraga berildi'); sheet_closed(page)
-        expect(card.get_by_text(re.compile(r'Arraga berildi: 0,52'))).to_be_visible()
+        expect(card).to_contain_text('Berildi: 1 / 1 dona')   # buyruq donada
         card.get_by_role('button', name='Mahsulot kiritish').click()
         expect(page.locator('.sheet .plan-pick button')).to_have_count(2)
         page.locator('.sheet .stepper input').fill('9')
@@ -800,6 +800,170 @@ def run_reset():
         step('qayta ishga tushirish: zaxira yuklandi, tasdiq so‘zi, namuna va amallar o‘chdi, mahsulot va kurs saqlandi, egasiga 1 marta')
         b.close()
 
+def run_scenario():
+    """To‘liq ssenariy (mijoz holati): 12 m, 20×20 sm yog‘och 30 dona → buyruq DONADA (10 dona), standart bo‘yicha
+    strapila va reka, kutilgan/haqiqiy hisob 1 dona yog‘ochdan, yangi mahsulotni buyruq ichidan qo‘shish, tovar arradan chiqmaydi,
+    arrachi haqi, sotuv, ombor va yuk qoldig‘i"""
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=os.environ.get('CHROME_PATH') or None)
+        ctx = b.new_context(viewport={'width': 390, 'height': 844}, locale='uz-UZ', timezone_id='Asia/Tashkent', has_touch=True, is_mobile=True)
+        page = ctx.new_page()
+        page.on('pageerror', lambda e: errors.append(f'[ssenariy] pageerror: {e}'))
+        page.on('console', lambda m: errors.append(f'[ssenariy] console {m.type}: {m.text}') if m.type == 'error' else None)
+        page.goto(URL)
+        expect(page.get_by_text('Birinchi sozlash')).to_be_visible(timeout=10000)
+        field(page, 'Biznes nomi').fill('Torets'); field(page, 'Ismingiz').fill('Muhammadsodiq'); field(page, 'Login').fill('admin')
+        page.locator('#p1').fill('qattiq-parol-1'); page.locator('#p2').fill('qattiq-parol-1')
+        fill_num(page, 'dollar kursi', '12 000')
+        page.get_by_role('button', name='Boshlash').click()
+        expect(page.get_by_text('4 xonali PIN')).to_be_visible(timeout=10000)
+        pin(page, '1234'); pin(page, '1234')
+        expect(page.locator('.top')).to_be_visible(timeout=10000)
+
+        # 1. Mahsulotlar: strapila va reka (1 dona narxi, arrachi haqi 1 dona uchun) + tovar (arradan chiqmaydi)
+        def wood(kind, name, t, w, price, pay):
+            page.goto(URL + '#/products')
+            page.get_by_role('button', name='Mahsulot', exact=True).first.click()
+            page.locator('.sheet .seg button', has_text=kind).first.click()
+            fill_num(page, 'Qalinligi', t); fill_num(page, 'Eni', w); fill_num(page, 'Uzunligi', '12000')
+            field(page, 'Nomi').fill(name)
+            page.locator('.sheet label.field', has_text='Narx qaysi birlikda').locator('.seg button', has_text='1 dona').click()
+            fill_num(page, 'Sotuv narxi', price)
+            page.locator('.sheet label.field', has_text='Nima uchun').locator('.seg button', has_text='1 dona').click()
+            fill_num(page, 'Arrachi haqi', pay)
+            page.get_by_role('button', name='Saqlash').click()
+            toast_has(page, 'Mahsulot saqlandi'); sheet_closed(page)
+        wood('Boshqa', 'Strapila 50×150', '50', '150', '180 000', '3 000')
+        wood('Reyka', 'Reka 25×50', '25', '50', '30 000', '1 000')
+        page.get_by_role('button', name='Mahsulot', exact=True).first.click()
+        page.locator('.sheet .seg button', has_text='Qurilish mollari (tovar)').click()
+        field(page, 'Nomi').fill('Forevr'); fill_num(page, 'Sotuv narxi', '36 000')
+        page.get_by_role('button', name='Saqlash').click(); sheet_closed(page)
+        step('ssenariy: mahsulotlar — strapila 50×150 va reka 25×50 (12 m, 1 dona narxi), tovar Forevr')
+
+        # 2. Arrachi (ishbay, mahsulot turiga qarab)
+        page.goto(URL + '#/staff')
+        page.get_by_role('button', name=re.compile('^Hodim$')).click()
+        field(page, 'Ismi').fill('Oybek')
+        page.get_by_role('button', name='Saqlash').click(); toast_has(page, 'Hodim saqlandi')
+
+        # 3. Yuk: 12 m, 20×20 sm, 30 dona = 30 × 0,48 = 14,4 m³
+        page.goto(URL + '#/loads/new')
+        page.locator('label.field', has_text='Ta’minotchi').locator('input').fill('Sibir Les')
+        page.get_by_role('button', name=re.compile('Yangi ta’minotchi')).click()
+        field(page, 'Mashina raqami').fill('40 777 aaa')
+        fill_num(page, 'Uzunlik', '12'); fill_num(page, 'Eni', '20'); fill_num(page, 'Qalinligi', '20')
+        page.locator('label.field', has_text='Soni').locator('input').fill('30')
+        expect(page.locator('tfoot').get_by_text('14,400 m³')).to_be_visible()
+        fill_num(page, '1 m³ narxi', '128')
+        page.get_by_role('button', name='Yukni qabul qilish').click()
+        toast_has(page, 'Yuk qabul qilindi')
+        step('ssenariy: yuk 12 m × 20×20 sm × 30 dona = 14,4 m³ (1 dona 0,48 m³)')
+
+        # 4. Kesish standarti: 1 dona yog‘och → 2 strapila + 4 reka
+        page.goto(URL + '#/saw')
+        page.get_by_role('button', name='Standart', exact=True).click()
+        fill_num(page, 'Uzunligi', '12'); fill_num(page, 'Eni', '20'); fill_num(page, 'Qalinligi', '20')
+        outs = page.locator('.sheet .io-out label.field', has_text='Mahsulot').locator('select')
+        outs.nth(0).select_option(label='Strapila 50×150')
+        page.locator('.sheet .io-out .stepper input').nth(0).fill('2')
+        page.locator('.sheet').get_by_role('button', name='Yana mahsulot').click()
+        outs.nth(1).select_option(label='Reka 25×50')
+        page.locator('.sheet .io-out .stepper input').nth(1).fill('4')
+        expect(page.locator('.sheet .panel.tint')).to_contain_text('0,2400 m³ (50,0%)')
+        page.get_by_role('button', name='Saqlash').click(); toast_has(page, 'Standart saqlandi')
+        step('ssenariy: standart 1 dona yog‘och → 2 strapila + 4 reka (chiqim 50%)')
+
+        # 5. Buyruq DONADA: 10 dona yog‘och → kutilgan 20 strapila, 40 reka
+        page.get_by_role('button', name='Arrachiga buyruq').click()
+        sh = page.locator('.sheet')
+        expect(sh.locator('label.field', has_text='Qaysi xom yog‘ochdan').locator('option:checked')).to_contain_text('qoldi 30 dona')
+        cnt = sh.locator('label.field', has_text='Arraga necha dona').locator('input')
+        expect(cnt).to_have_value('30')
+        cnt.fill('10')
+        calc = sh.locator('.order-calc')
+        expect(calc).to_contain_text('10 dona × 0,4800 m³ = 4,800 m³')
+        expect(calc.locator('.kv', has_text='1 m³ da')).to_contain_text('2,08 dona')
+        expect(calc.locator('.kv', has_text='Strapila 50×150')).to_contain_text('20 dona (1 dona yog‘ochdan 2)')
+        expect(calc.locator('.kv', has_text='Reka 25×50')).to_contain_text('40 dona (1 dona yog‘ochdan 4)')
+        expect(calc).to_contain_text('2,400 m³ (50%)')
+        first = sh.locator('.line-ed').first.locator('select')
+        expect(first.locator('option', has_text='Forevr')).to_have_count(0)            # tovar arradan chiqmaydi
+        expect(first.locator('option[value=""]')).to_be_disabled()                      # "Mahsulotni tanlang" tanlanmaydi
+        # yangi mahsulot buyruq ichidan: avval bekor (buyruq saqlanadi), keyin qo‘shiladi
+        sh.get_by_role('button', name='Yana mahsulot').click()
+        third = sh.locator('.line-ed').nth(2).locator('select')
+        third.select_option('+')
+        expect(page.locator('.sheet .sheet-h', has_text='Yangi mahsulot')).to_be_visible()
+        page.locator('.sheet').get_by_role('button', name='Bekor qilish').click()
+        expect(page.locator('.sheet .sheet-h', has_text='Arrachiga buyruq')).to_be_visible()
+        expect(page.locator('.sheet .order-calc')).to_contain_text('10 dona × 0,4800 m³')   # kiritilgani saqlandi
+        page.locator('.sheet .line-ed').nth(2).locator('select').select_option('+')
+        page.locator('.sheet .seg button', has_text='Brus').first.click()
+        fill_num(page, 'Qalinligi', '100'); fill_num(page, 'Eni', '100'); fill_num(page, 'Uzunligi', '12000')
+        fill_num(page, 'Sotuv narxi', '4 000 000')
+        page.get_by_role('button', name='Saqlash').click(); toast_has(page, 'Mahsulot saqlandi')
+        expect(page.locator('.sheet .sheet-h', has_text='Arrachiga buyruq')).to_be_visible()
+        expect(page.locator('.sheet .line-ed').nth(2).locator('option:checked')).to_have_text('Brus 100×100×12000')
+        page.locator('.sheet .line-ed').nth(2).get_by_role('button', name='Qatorni olib tashlash').click()
+        expect(page.locator('.sheet .line-ed')).to_have_count(2)
+        page.locator('.sheet button', has_text='Oybek').click()
+        shot(page, 'ssenariy-01-order')
+        page.get_by_role('button', name='Buyruq berish', exact=True).click()
+        toast_has(page, 'Buyruq berildi'); sheet_closed(page)
+        step('ssenariy: buyruq donada (10 dona = 4,8 m³, 1 m³ da 2,08 dona) → kutilgan 20 strapila, 40 reka; yangi mahsulot buyruq ichidan; tovar ro‘yxatda yo‘q')
+
+        card = page.locator('article.order')
+        for t in ['Buyruq: 10 dona', 'Berildi: 0 / 10 dona', '1 dona = 0,4800 m³', '1 m³ da 2,08 dona', '0 / 20 dona', '0 / 40 dona', 'kutilgan 2 dona', 'kutilgan 4 dona']:
+            expect(card).to_contain_text(t)
+        # 6. Arrachiga beriladi: buyruqdagi 10 dona o‘zi qo‘yilgan
+        card.get_by_role('button', name='Yog‘och berish').click()
+        expect(page.locator('.sheet .panel.tint')).to_contain_text('10 dona yog‘och'); expect(page.locator('.sheet .panel.tint')).to_contain_text('4,80 m³')
+        page.get_by_role('button', name='Arraga berish', exact=True).click()
+        toast_has(page, 'Arraga berildi: 10 dona'); sheet_closed(page)
+        expect(card).to_contain_text('Berildi: 10 / 10 dona')
+        # 7. Tayyor: 20 strapila, 38 reka (2 tasi yorildi), partiya tugadi
+        card.get_by_role('button', name='Mahsulot kiritish').click()
+        page.locator('.sheet .plan-pick button', has_text='Strapila').click()
+        page.locator('.sheet .stepper input').fill('20')
+        page.get_by_role('button', name='Kiritish', exact=True).click(); toast_has(page, 'Kiritildi'); sheet_closed(page)
+        card.get_by_role('button', name='Mahsulot kiritish').click()
+        page.locator('.sheet .plan-pick button', has_text='Reka').click()
+        page.locator('.sheet .stepper input').fill('38')
+        page.locator('.sheet label.check').click()
+        page.get_by_role('button', name='Kiritish', exact=True).click(); toast_has(page, 'Kiritildi'); sheet_closed(page)
+        for t in ['20 / 20 dona', '38 / 40 dona', 'haqiqatda 2 (10 dona tugagan)', 'haqiqatda 3,8 (10 dona tugagan)']:
+            expect(card).to_contain_text(t)
+        expect(card.locator('.per-log b.debt', has_text='3,8')).to_be_visible()        # kutilgandan kam
+        shot(page, 'ssenariy-02-order-done')
+        step('ssenariy: 10 dona arraga berildi (o‘zi qo‘yildi) → 20 strapila, 38 reka; 1 dona yog‘ochdan kutilgan 2 / 4, haqiqatda 2 / 3,8')
+
+        # 8. Arrachi haqi: 20 × 3 000 + 38 × 1 000 = 98 000
+        page.goto(URL + '#/staff')
+        expect(page.locator('tr', has_text='Oybek')).to_contain_text(re.compile(r'98\s000'))
+        # 9. Sotuv: 5 strapila × 180 000 = 900 000, naqd
+        page.goto(URL + '#/sales/new')
+        page.locator('.cat-tile', has_text='Strapila 50×150').click()
+        fill_num(page, 'Miqdor', '5')
+        page.get_by_role('button', name='To‘liq naqd').click()
+        expect(page.locator('.big', has_text=re.compile(r'900\s000'))).to_be_visible()
+        page.get_by_role('button', name='Sotuvni yakunlash').click()
+        toast_has(page, 'Sotuv saqlandi')
+        # 10. Ombor: strapila 15, reka 38; yuk qoldig‘i 20 dona (9,6 m³)
+        page.goto(URL + '#/stock')
+        page.locator('.seg button', has_text='dona').first.click()
+        expect(page.locator('tr', has_text='Strapila 50×150').locator('td b', has_text='15 dona')).to_be_visible()
+        expect(page.locator('tr', has_text='Reka 25×50').locator('td b', has_text='38 dona')).to_be_visible()
+        page.goto(URL + '#/saw')
+        page.get_by_role('button', name='Arrachiga buyruq').click()
+        expect(page.locator('.sheet label.field', has_text='Qaysi xom yog‘ochdan').locator('option:checked')).to_contain_text('qoldi 20 dona')
+        expect(page.locator('.sheet label.field', has_text='Arraga necha dona').locator('input')).to_have_value('20')
+        expect(page.locator('.sheet .order-calc')).to_contain_text('20 dona × 0,4800 m³ = 9,600 m³')
+        page.locator('.sheet').get_by_role('button', name='Bekor qilish').click(); sheet_closed(page)
+        shot(page, 'ssenariy-03-saw')
+        step('ssenariy: arrachi haqi 98 000; sotuv 5 strapila = 900 000; ombor strapila 15, reka 38; yukda 20 dona (9,6 m³) qoldi')
+        b.close()
+
 for vp, tag in [] if os.environ.get('ONLY') else [({'width': 390, 'height': 844}, 'mob'), ({'width': 1440, 'height': 900}, 'desk')]:
     try:
         run(vp, tag)
@@ -814,6 +978,13 @@ if not errors and not os.environ.get('ONLY'):
     except Exception as e:
         print('✗ XATO touch :', str(e)[:2500])
         errors.append(f'[touch] FAIL: {str(e)[:500]}')
+
+if not errors:
+    try:
+        run_scenario()
+    except Exception as e:
+        print('✗ XATO ssenariy :', str(e)[:2500])
+        errors.append(f'[ssenariy] FAIL: {str(e)[:500]}')
 
 if not errors:
     try:

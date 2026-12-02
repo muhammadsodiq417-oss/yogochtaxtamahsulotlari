@@ -233,7 +233,7 @@ function Catalog() {
           <div key={rc.id} class="li" style="cursor:default">
             <span class="t" style={rc.active ? '' : 'color:var(--ink-3)'}>{rc.name}</span>
             <span class="v"><button class="icon-btn" aria-label="Tahrirlash" onClick={() => openDialog('recipe', { id: rc.id })}><Icon name="edit" size={18} /></button><button class="btn sm ghost" onClick={() => update('recipes', rc.id, { active: !rc.active })}>{rc.active ? 'Yashirish' : 'Qaytarish'}</button></span>
-            <span class="s">1 m³ dan: {rc.outs.map((o) => `${d.products.find((p) => p.id === o.productId)?.name || '—'} ${fmtVol(o.per, 3)}`).join(' + ')} · {Math.round(recipeShare(rc.outs) * 1000) / 10}%</span>
+            <span class="s">1 m³ dan: {rc.outs.map((o) => `${d.products.find((p) => p.id === o.productId)?.name || '—'} ${fmtVol(o.per, 3)}`).join(' + ')} · {Math.round(recipeShare(rc.outs) * 1000) / 10}%{recipeShare(rc.outs) <= 0 ? <b class="debt"> · noto‘g‘ri: mahsuloti arradan chiqmaydi, tahrirlab yog‘och mahsulotini tanlang (buyruqda ko‘rinmaydi)</b> : null}</span>
           </div>
         )) : <Empty title="Andoza yo‘q" text="Masalan: 1 m³ qarag‘ay yog‘ochdan 0,40 m³ taxta va 0,20 m³ brus chiqadi. Bir marta yozing — arrachiga buyruq berganda miqdor o‘zi hisoblanadi." />}
       </section>
