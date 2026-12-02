@@ -226,6 +226,9 @@ export function SawPage() {
                     <div class="row between small" style="gap:6px"><span><b>{rawLabel(maps.value.loads.get(b.loadId), b.rows)}</b>: {b.count} dona, {fmtVol(b.vol)}{b.orderId ? ', buyruq bo‘yicha' : ''}</span><span class="muted nowrap">{fmtTime(b.at)} dan, {durationText(Date.now() - b.at)}</span></div>
                     <div class="bar sweep" style="height:10px;background:var(--blue-soft)"><span style={`width:${pctOut}%;background:var(--blue)`} /></div>
                     <div class="row between small"><span class="muted">{b.workers.map((w) => maps.value.employees.get(w)?.name).filter(Boolean).join(', ') || '—'}</span><span>Chiqdi: <b>{fmtVol(st.outVol)}</b> ({st.outDona} dona, {pctOut}%)</span></div>
+                    {(() => { const sd = b.stdId && !b.orderId ? d.standards.find((x) => x.id === b.stdId) : undefined; return sd ? (
+                      <div class="small std-expect">Standart “{sd.name}”: {sd.outs.filter((o) => o.n > 0).map((o) => `${(pm.get(o.productId)?.name || '').split(' ')[0]} ${fmtInt(byP.get(o.productId) || 0)} / ${fmtInt(o.n * b.count)}`).join(', ')} dona (1 donadan {sd.outs.filter((o) => o.n > 0).map((o) => o.n).join(' + ')})</div>
+                    ) : null; })()}
                     {byP.size > 0 && <div class="row" style="gap:6px">{[...byP.entries()].map(([pid, n]) => <span key={pid} class="chip ready">{pm.get(pid)?.name || '—'}: {fmtInt(n)} dona</span>)}</div>}
                     <div class="row" style="gap:6px">
                       {can(r, 'outputs') && <button class="btn sm pri" onClick={() => openDialog('output', { batchId: b.id })}>Tayyor kiritish</button>}

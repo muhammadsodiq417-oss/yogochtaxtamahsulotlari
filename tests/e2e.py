@@ -863,7 +863,10 @@ def run_scenario():
         # 4. Kesish standarti: 1 dona yog‘och → 2 strapila + 4 reka
         page.goto(URL + '#/saw')
         page.get_by_role('button', name='Standart', exact=True).click()
-        fill_num(page, 'Uzunligi', '12'); fill_num(page, 'Eni', '20'); fill_num(page, 'Qalinligi', '20')
+        ysel = page.locator('.sheet label.field', has_text='Qabul qilingan yukdan').locator('select')
+        expect(ysel.locator('option', has_text='20×20')).to_have_count(1)
+        ysel.select_option(index=1)                                                   # yukdagi o‘lcham tanlandi
+        expect(field(page, 'Uzunligi')).to_have_value('12'); expect(field(page, 'Eni')).to_have_value('20'); expect(field(page, 'Qalinligi')).to_have_value('20')
         outs = page.locator('.sheet .io-out label.field', has_text='Mahsulot').locator('select')
         outs.nth(0).select_option(label='Strapila 50×150')
         page.locator('.sheet .io-out .stepper input').nth(0).fill('2')
@@ -962,6 +965,42 @@ def run_scenario():
         page.locator('.sheet').get_by_role('button', name='Bekor qilish').click(); sheet_closed(page)
         shot(page, 'ssenariy-03-saw')
         step('ssenariy: arrachi haqi 98 000; sotuv 5 strapila = 900 000; ombor strapila 15, reka 38; yukda 20 dona (9,6 m³) qoldi')
+
+        # 11. Buyruqsiz arraga berish: mos standart o‘zi tanlanadi; yangi standart shu oynadan
+        page.get_by_role('button', name='Yog‘ochni arraga berish').click()
+        sh = page.locator('.sheet')
+        plus = sh.locator('.row', has_text='qoldi 20 ta').locator('button[aria-label="Ko‘paytirish"]')
+        plus.click(); plus.click()
+        sh.locator('button.chip', has_text='Oybek').click()
+        stdsel = sh.locator('label.field', has_text='Nima arralanadi').locator('select')
+        expect(stdsel.locator('option:checked')).to_contain_text('✓')
+        expect(sh.locator('.std-plan .row', has_text='Strapila')).to_contain_text('4 dona')   # 2 × 2
+        expect(sh.locator('.std-plan .row', has_text='Reka')).to_contain_text('8 dona')       # 4 × 2
+        stdsel.select_option('+')
+        expect(page.locator('.sheet .sheet-h', has_text='Yangi kesish standarti')).to_be_visible()
+        expect(field(page, 'Uzunligi')).to_have_value('12'); expect(field(page, 'Eni')).to_have_value('20')   # yukdagi o‘lcham o‘zi
+        page.locator('.sheet').get_by_role('button', name='Bekor qilish').click()
+        expect(page.locator('.sheet .sheet-h', has_text='arraga berish')).to_be_visible()
+        expect(page.locator('.sheet .panel.tint')).to_contain_text('2 dona yog‘och')           # kiritilgani saqlandi
+        page.locator('.sheet label.field', has_text='Nima arralanadi').locator('select').select_option('+')
+        page.locator('.sheet .io-out label.field', has_text='Mahsulot').locator('select').nth(0).select_option(label='Strapila 50×150')
+        page.locator('.sheet .io-out .stepper input').nth(0).fill('3')
+        field(page, 'Standart nomi').fill('3 strapila')
+        page.get_by_role('button', name='Saqlash va davom etish').click(); toast_has(page, 'Standart saqlandi')
+        sh = page.locator('.sheet')
+        expect(sh.locator('label.field', has_text='Nima arralanadi').locator('option:checked')).to_contain_text('3 strapila')
+        expect(sh.locator('.std-plan')).to_contain_text('6 dona')
+        expect(sh.locator('.panel.tint')).to_contain_text('2 dona yog‘och')
+        expect(sh.locator('button.chip[aria-pressed="true"]', has_text='Oybek')).to_be_visible()   # arrachi ham saqlandi
+        time.sleep(0.4); shot(page, 'ssenariy-04-batch-std')
+        page.get_by_role('button', name='Arraga berish', exact=True).click(); toast_has(page, 'Arraga berildi: 2 dona'); sheet_closed(page)
+        expect(page.locator('.std-expect')).to_contain_text('Strapila 0 / 6')
+        page.get_by_role('button', name='Tayyor kiritish').first.click()
+        page.locator('.sheet .plan-pick button', has_text='Strapila').click()
+        expect(page.locator('.sheet .stepper input')).to_have_value('6')                     # kutilgani o‘zi qo‘yildi
+        page.get_by_role('button', name='Kiritish', exact=True).click(); toast_has(page, 'Kiritildi'); sheet_closed(page)
+        expect(page.locator('.std-expect')).to_contain_text('Strapila 6 / 6')
+        step('ssenariy: standart yukdagi o‘lchamdan tanlandi; arraga berishda mos standart o‘zi (✓), yangi standart shu oynadan (bekor/saqlash), kutilgan 6 dona o‘zi qo‘yildi')
         b.close()
 
 for vp, tag in [] if os.environ.get('ONLY') else [({'width': 390, 'height': 844}, 'mob'), ({'width': 1440, 'height': 900}, 'desk')]:

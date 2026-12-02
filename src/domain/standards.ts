@@ -55,7 +55,7 @@ export function stdReport(db: DB, from: number, to: number): StdRow[] {
     const x = m.get(o.productId) || { dona: 0, vol: 0 }; x.dona += o.dona; x.vol += o.vol; m.set(o.productId, x);
   }
   for (const b of live(db.batches)) {
-    if (!b.stdId || b.at < from || b.at > to) continue;
+    if (!b.stdId || b.status !== 'done' || b.at < from || b.at > to) continue;   // ochiq partiya hisobni buzmasin
     const s = stds.get(b.stdId); if (!s) continue;
     let r = by.get(s.id);
     if (!r) { r = { std: s, batches: 0, inCount: 0, inVol: 0, outs: s.outs.map((o) => ({ productId: o.productId, plan: 0, fact: 0, perPlan: o.n, perFact: 0 })), outVol: 0, yieldPct: 0 }; by.set(s.id, r); }

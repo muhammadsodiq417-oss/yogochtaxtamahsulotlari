@@ -52,7 +52,10 @@ function RateForm() {
 }
 
 /* ---------- Arraga berish (partiya) ---------- */
-function BatchForm({ orderId }: { orderId?: string }) {
+type BatchDraft = { oid: string; loadId: string; machineId: string; workers: string[]; pick: Record<number, number>; count: number; manVol: number | null; at: number; stdId: string };
+/** Standart arradan chiqadigan mahsuloti bilan (tovar emas) */
+const goodStd = (x: { active: boolean; outs: { productId: string; n: number }[] }) => x.active && x.outs.some((o) => { const p = maps.value.products.get(o.productId); return o.n > 0 && !!p && !isGoods(p) && productPiece(p) > 0; });
+function BatchForm({ orderId, draft }: { orderId?: string; draft?: BatchDraft }) {
   const me = session.value!;
   const st = loadStats(db.value);
   const loads = [...st.values()].filter((s) => s.restVol > 0 && s.restCount > 0).sort((a, b) => b.load.at - a.load.at);
@@ -67,25 +70,30 @@ function BatchForm({ orderId }: { orderId?: string }) {
     const r = o?.rows?.[0] && st.get(o.loadId)?.restRows.find((x) => x.d === o.rows![0].d);
     return r && left ? { [r.d]: Math.min(left, r.n) } : {};
   };
-  const [oid, setOid] = useState(o0?.id || '');
-  const [loadId, setLoadId] = useState(o0?.loadId || loads[0]?.load.id || '');
-  const [machineId, setMachineId] = useState((o0?.machineId && machines.some((m) => m.id === o0.machineId) ? o0.machineId : '') || machines[0]?.id || '');
+  const [oid, setOid] = useState(draft?.oid ?? (o0?.id || ''));
+  const [loadId, setLoadId] = useState(draft?.loadId ?? (o0?.loadId || loads[0]?.load.id || ''));
+  const [machineId, setMachineId] = useState(draft?.machineId ?? ((o0?.machineId && machines.some((m) => m.id === o0.machineId) ? o0.machineId : '') || machines[0]?.id || ''));
   const emps = activeEmployees.value;
-  const [workers, setWorkers] = useState<string[]>(o0?.workers.length ? o0.workers : me.empId ? [me.empId] : []);
+  const [workers, setWorkers] = useState<string[]>(draft?.workers ?? (o0?.workers.length ? o0.workers : me.empId ? [me.empId] : []));
+  // Kesish standarti: nima arralanadi va 1 dona yog‘ochdan nechta chiqadi
+  const stds = live(db.value.standards).filter(goodStd);
+  const sizeRowOf = (lid: string, pk: Record<number, number>) => { const x = st.get(lid); if (!x || x.load.method !== 'size') return undefined; return x.restRows.find((r) => (pk[r.d] || 0) > 0) || (x.restRows.filter((r) => r.n > 0).length === 1 ? x.restRows.find((r) => r.n > 0) : undefined); };
+  const stdFor = (lid: string, pk: Record<number, number>, o?: typeof o0) => { if (o?.stdId && stds.some((x) => x.id === o.stdId)) return o.stdId; const r = sizeRowOf(lid, pk); return (r && stds.find((x) => stdFits(x, r))?.id) || ''; };
   const ord = oid ? ost.get(oid) : undefined;
   const pickOrder = (id: string) => {
     setOid(id);
     const o = ost.get(id)?.order;
     if (!o) return;
-    setLoadId(o.loadId); setPick(orderPick(o)); setManVol(null); if (orderLeft0(o)) setCount(orderLeft0(o));
+    setLoadId(o.loadId); setPick(orderPick(o)); setManVol(null); if (orderLeft0(o)) setCount(orderLeft0(o)); setStdId(stdFor(o.loadId, orderPick(o), o));
     if (o.machineId && machines.some((m) => m.id === o.machineId)) setMachineId(o.machineId);
     if (o.workers.length) setWorkers(o.workers);
   };
   const s = st.get(loadId);
-  const [pick, setPick] = useState<Record<number, number>>(() => orderPick(o0));
-  const [count, setCount] = useState(orderLeft0(o0) || 1);
-  const [manVol, setManVol] = useState<number | null>(null);
-  const [at, setAt] = useState(Date.now());
+  const [pick, setPick] = useState<Record<number, number>>(() => draft?.pick ?? orderPick(o0));
+  const [count, setCount] = useState(draft?.count ?? (orderLeft0(o0) || 1));
+  const [manVol, setManVol] = useState<number | null>(draft?.manVol ?? null);
+  const [at, setAt] = useState(draft?.at ?? Date.now());
+  const [stdId, setStdId] = useState(() => draft?.stdId ?? stdFor(draft?.loadId ?? (o0?.loadId || loads[0]?.load.id || ''), draft?.pick ?? orderPick(o0), o0));
   const [busy, run] = useBusy();
   // GOST (diametr) yoki o‘lcham bo‘yicha yuk: qatordan nechta berilishi tanlanadi, hajm o‘zi chiqadi
   const gost = hasRows(s?.load);
@@ -95,11 +103,19 @@ function BatchForm({ orderId }: { orderId?: string }) {
   const vol = gost ? rows.reduce((a, r) => a + r.vol, 0) : (manVol ?? avg * count);
   const err = !s ? 'Yuk tanlang' : !machineId ? 'Stanok tanlang' : n <= 0 ? `${Raw()} sonini kiriting` : n > s.restCount ? `Omborda ${s.restCount} dona ${raw()} qolgan` : vol <= 0 ? 'Hajm noto‘g‘ri' : vol > s.restVol ? `Omborda ${fmtVol(s.restVol)} qolgan` : !workers.length && !(role.value === 'arrachi' && me.empId) ? 'Arrachini tanlang' : '';
   const orderLeft = ord ? Math.max(0, ord.order.inVol - ord.givenVol) : 0;
+  const std = stds.find((x) => x.id === stdId);
+  const fitRow = sizeRowOf(loadId, pick);
+  const pmap = maps.value.products;
+  // Yangi standart shu yerdan: yukdagi o‘lcham bilan ochiladi, saqlangach shu oynaga tanlangan holda qaytadi
+  const newStd = () => {
+    const back = (sid?: string) => openDialog('batch', { orderId, draft: { oid, loadId, machineId, workers, pick, count, manVol, at, stdId: sid || stdId } });
+    openDialog('standard', { prefill: fitRow ? { l: fitRow.l || 0, w: fitRow.w || 0, t: fitRow.t || 0, species: s?.load.species || '' } : undefined, ret: back });
+  };
   const save = () => run(async () => {
     if (err) throw new Error(err);
     // Arrachi o‘zi uchun beradi: o‘zi partiyada bo‘lishi shart (ish haqi shunga yoziladi)
     const ws = role.value === 'arrachi' && me.empId && !workers.includes(me.empId) ? [me.empId, ...workers] : workers;
-    await put('batches', { at, loadId, machineId, workers: ws, rows, count: n, vol, status: 'open', ...(oid ? { orderId: oid } : {}) });
+    await put('batches', { at, loadId, machineId, workers: ws, rows, count: n, vol, status: 'open', ...(oid ? { orderId: oid } : {}), ...(stdId ? { stdId } : {}) });
     toast(`${role.value === 'arrachi' ? 'Belgilandi' : 'Arraga berildi'}: ${n} dona, ${fmtVol(vol)}`); closeDialog();
   });
   if (!loads.length) return <Sheet title="Arraga berish" onClose={closeDialog}><div class="empty"><b>Omborda {raw()} yo‘q</b><span>Avval yuk qabul qiling.</span>{can(role.value, 'loads') && <button class="btn pri" onClick={() => { closeDialog(); go('loads/new'); }}>Yuk qabul qilish</button>}</div></Sheet>;
@@ -107,15 +123,15 @@ function BatchForm({ orderId }: { orderId?: string }) {
   const sawyer = role.value === 'arrachi';
   return (
     <Sheet title={sawyer ? 'Yukdan olish' : `${Raw()}ni arraga berish`} onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} label={sawyer ? 'Yukdan oldim' : 'Arraga berish'} />}>
-      {orders.length > 0 && <Field label="Buyruq bo‘yicha"><Select value={oid} onChange={(v) => (v ? pickOrder(v) : setOid(''))} placeholder="Buyruqsiz" options={orders.map((o) => [o.id, `${o.raw || rawLabel(lm.get(o.loadId))}: ${fmtVol(o.inVol)} → ${o.lines.map((l) => maps.value.products.get(l.productId)?.name || '').join(' + ')}`])} /></Field>}
+      {orders.length > 0 && <Field label="Buyruq bo‘yicha"><Select value={oid} onChange={(v) => (v ? pickOrder(v) : setOid(''))} placeholder="Buyruqsiz" options={orders.map((o) => [o.id, `${o.raw || rawLabel(lm.get(o.loadId))}: ${o.inCount ? `${o.inCount} dona` : fmtVol(o.inVol)} → ${o.lines.map((l) => maps.value.products.get(l.productId)?.name || '').join(' + ')}`])} /></Field>}
       {ord ? (
         <div class="io io-in">
           <span class="small muted">Xom yog‘och</span>
           <b>{rawLabel(s?.load, s?.restRows)}</b>
-          <span class="small">Buyruq: {fmtVol(ord.order.inVol)}, berildi {fmtVol(ord.givenVol)}, qoldi <b>{fmtVol(orderLeft)}</b></span>
+          <span class="small">{ord.order.inCount ? <>Buyruq: {ord.order.inCount} dona, berildi {ord.givenCount} dona, qoldi <b>{Math.max(0, ord.order.inCount - ord.givenCount)} dona</b></> : <>Buyruq: {fmtVol(ord.order.inVol)}, berildi {fmtVol(ord.givenVol)}, qoldi <b>{fmtVol(orderLeft)}</b></>}</span>
         </div>
       ) : (
-        <Field label="Qaysi yukdan"><Select value={loadId} onChange={(v) => { setLoadId(v); setPick({}); setManVol(null); }} options={loads.map((x) => [x.load.id, [rawLabel(x.load, x.restRows), x.load.truck, fmtRel(x.load.at), maps.value.suppliers.get(x.load.supplierId)?.name, `qoldi ${fmtVol(x.restVol)}, ${x.restCount} ta`].filter(Boolean).join(' · ')])} /></Field>
+        <Field label="Qaysi yukdan"><Select value={loadId} onChange={(v) => { setLoadId(v); setPick({}); setManVol(null); setStdId(stdFor(v, {})); }} options={loads.map((x) => [x.load.id, [rawLabel(x.load, x.restRows), x.load.truck, fmtRel(x.load.at), maps.value.suppliers.get(x.load.supplierId)?.name, `qoldi ${fmtVol(x.restVol)}, ${x.restCount} ta`].filter(Boolean).join(' · ')])} /></Field>
       )}
       <Field label="Stanok"><Seg value={machineId} onChange={setMachineId} options={machines.map((m) => [m.id, m.name])} /></Field>
       <Field label="Arrachilar" hint="Ishbay haqi tanlanganlar o‘rtasida teng bo‘linadi">
@@ -127,7 +143,7 @@ function BatchForm({ orderId }: { orderId?: string }) {
           {s.restRows.map((r) => (
             <div key={r.d} class="row" style="justify-content:space-between;gap:8px">
               <span style="min-width:120px"><b>{rowText(s.load, r)}</b> <span class="muted small">qoldi {r.n} ta</span></span>
-              <div style="width:170px"><Stepper value={pick[r.d] || 0} onValue={(v) => setPick({ ...pick, [r.d]: Math.min(v, r.n) })} /></div>
+              <div style="width:170px"><Stepper value={pick[r.d] || 0} onValue={(v) => { const pk = { ...pick, [r.d]: Math.min(v, r.n) }; setPick(pk); if (!stdId) setStdId(stdFor(loadId, pk)); }} /></div>
             </div>
           ))}
         </div>
@@ -138,6 +154,18 @@ function BatchForm({ orderId }: { orderId?: string }) {
           <Field label="Hajm" hint={`O‘rtacha: ${fmtVol(avg, 3)} × ${count}`}><NumInput value={vol} onValue={setManVol} scale={9} maxDec={3} unit="m³" /></Field>
         </div>
       )}
+      <div class="stack" style="gap:6px" aria-label="Kesish standarti">
+        <Field label="Nima arralanadi (kesish standarti)" hint={stds.length ? 'Tanlansa: 1 dona yog‘ochdan qaysi mahsulot nechta chiqishi kutiladi' : 'Standart: 1 dona yog‘ochdan qaysi mahsulot nechta chiqadi. Bir marta yoziladi.'}>
+          <Select value={stdId} onChange={(v) => (v === '+' ? newStd() : setStdId(v))} placeholder="Standartsiz" options={[...stds.slice().sort((a, b) => (fitRow && stdFits(b, fitRow) ? 1 : 0) - (fitRow && stdFits(a, fitRow) ? 1 : 0)).map((x) => [x.id, `${x.name}: 1 dona → ${x.outs.filter((o) => o.n > 0).map((o) => `${o.n} ${(pmap.get(o.productId)?.name || '').split(' ')[0]}`).join(' + ')}${fitRow && stdFits(x, fitRow) ? ' ✓' : ''}`] as [string, string]), ...(can(role.value, 'standards') ? [['+', '+ Yangi standart (1 donadan nima chiqadi)'] as [string, string]] : [])]} />
+        </Field>
+        {std && (
+          <div class="io io-out stack std-plan" style="gap:2px">
+            <span class="small muted">Kutilmoqda: {n} dona yog‘ochdan</span>
+            {std.outs.filter((o) => o.n > 0).map((o) => <div key={o.productId} class="row between small"><span>{pmap.get(o.productId)?.name || '—'}</span><span><b>{fmtInt(o.n * n)} dona</b> ({o.n} × {n})</span></div>)}
+          </div>
+        )}
+        {std && fitRow && !stdFits(std, fitRow) && <div class="alert warn">Standart o‘lchami ({stdInText(std)}) shu yog‘ochnikidan boshqa. Kerak bo‘lsa baribir tanlash mumkin.</div>}
+      </div>
       <When value={at} onChange={setAt} />
       <div class="panel tint row between"><span>{n} dona {raw()}</span><b class="big" style="font-size:28px">{fmtVol(vol)}</b></div>
       {err && n > 0 && <div class="alert">{err}</div>}
@@ -157,7 +185,16 @@ function OutputForm({ batchId }: { batchId?: string }) {
   const prods = activeProducts.value;
   const ost = orderStats(db.value);
   const orderOf = (id: string) => { const ob = bst.get(id)?.batch.orderId; return ob ? ost.get(ob) : undefined; };
-  const firstPlan = (id: string) => { const os = orderOf(id); return (os?.lines.find((l) => !l.done) || os?.lines[0])?.line.productId; };
+  // Buyruqsiz, lekin standart bo‘yicha berilgan partiya: kutilgan = 1 donadan × yog‘och soni
+  const stdPlanOf = (id: string) => {
+    const b = bst.get(id)?.batch;
+    const sd = b?.stdId ? db.value.standards.find((x) => x.id === b.stdId) : undefined;
+    if (!b || !sd || orderOf(id)) return [];
+    const fact = new Map<string, number>();
+    for (const o of live(db.value.outputs)) if (o.batchId === id) fact.set(o.productId, (fact.get(o.productId) || 0) + o.dona);
+    return sd.outs.filter((o) => o.n > 0).map((o) => { const plan = o.n * b.count, f = fact.get(o.productId) || 0; return { productId: o.productId, per: o.n, plan, fact: f, left: Math.max(0, plan - f) }; });
+  };
+  const firstPlan = (id: string) => { const os = orderOf(id); const sp = stdPlanOf(id); return (os?.lines.find((l) => !l.done) || os?.lines[0])?.line.productId || (sp.find((x) => x.left > 0) || sp[0])?.productId; };
   const [pid, setPid] = useState(firstPlan(bid) || prods[0]?.id || '');
   const [dona, setDona] = useState(0);
   const [close, setClose] = useState(false);
@@ -166,6 +203,8 @@ function OutputForm({ batchId }: { batchId?: string }) {
   const b = bst.get(bid);
   const os = orderOf(bid);
   const planLine = os?.lines.find((l) => l.line.productId === pid);
+  const sPlan = stdPlanOf(bid);
+  const sLine = sPlan.find((x) => x.productId === pid);
   const p = maps.value.products.get(pid);
   const vol = p ? dona * productPiece(p) : 0;
   const pay = p ? outputPay({ dona, vol }, p) : 0;
@@ -197,7 +236,16 @@ function OutputForm({ batchId }: { batchId?: string }) {
           </div>
         </div>
       )}
+      {sPlan.length > 0 && (
+        <div class="stack" style="gap:6px">
+          <span class="small muted">Standart bo‘yicha kutilgan ({b?.batch.count} dona yog‘ochdan): bittasini bosing</span>
+          <div class="plan-pick">
+            {sPlan.map((x) => { const on = x.productId === pid; return <button type="button" key={x.productId} class={on ? 'on' : ''} aria-pressed={on} onClick={() => { setPid(x.productId); if (!dona && x.left) setDona(x.left); }}><b>{maps.value.products.get(x.productId)?.name || '—'}</b><span>{x.left ? `qoldi ${fmtInt(x.left)} dona` : 'bajarildi'}</span></button>; })}
+          </div>
+        </div>
+      )}
       <Field label="Mahsulot"><Select value={pid} onChange={setPid} options={prods.map((x) => [x.id, x.name])} /></Field>
+      {sLine && <div class="small">Kutilgan: <b>{fmtInt(sLine.plan)} dona</b> ({sLine.per} × {b?.batch.count}), chiqdi {fmtInt(sLine.fact)}, qoldi <b>{fmtInt(sLine.left)}</b></div>}
       {planLine && <div class="small">Buyruq: <b>{fmtInt(planLine.line.dona)} dona</b>, chiqdi {fmtInt(planLine.factDona)}, qoldi <b>{fmtInt(planLine.leftDona)}</b></div>}
       {os && !planLine && p && <div class="alert warn">Bu mahsulot buyruqda yo‘q. Kerak bo‘lsa baribir kiritishingiz mumkin.</div>}
       <Field label="Soni"><Stepper value={dona} onValue={setDona} /></Field>
@@ -867,12 +915,26 @@ function Quick() {
 
 /* ---------- Kesish standarti: 1 dona yog‘och → nechta mahsulot ---------- */
 type StdDraft = { l: number | null; w: number | null; t: number | null; species: string; outs: { key: string; productId: string; n: number }[]; name: string; note: string };
-function StandardForm({ id, then, draft }: { id?: string; then?: 'cut'; draft?: StdDraft }) {
+type StdPrefill = { l: number; w: number; t: number; species: string };
+/** ret — boshqa oynadan (arraga berish) ochilganda: saqlansa standart id si bilan, bekor qilinsa bo‘sh qaytadi */
+function StandardForm({ id, then, draft, prefill, ret }: { id?: string; then?: 'cut'; draft?: StdDraft; prefill?: StdPrefill; ret?: (sid?: string) => void }) {
   const cur = id ? db.value.standards.find((x) => x.id === id) : null;
   const pm = maps.value.products;
-  const woods = activeProducts.value.filter((p) => !isGoods(p));
+  const woods = activeProducts.value.filter((p) => !isGoods(p) && productPiece(p) > 0);
+  // Qabul qilingan yuklardagi o‘lchamlar (omborda qolgani bor): tanlansa uzunlik, eni, qalinligi va turi o‘zi yoziladi
+  const sizes: { key: string; l: number; w: number; t: number; species: string; label: string }[] = [];
+  for (const x of [...loadStats(db.value).values()].sort((a, b) => b.load.at - a.load.at)) {
+    if (x.load.method !== 'size') continue;
+    for (const r of x.restRows) {
+      if (r.n <= 0 || !r.l || !r.w || !r.t) continue;
+      const key = `${x.load.species}|${r.l}|${r.w}|${r.t}`;
+      const ex = sizes.find((z) => z.key === key);
+      if (ex) continue;
+      sizes.push({ key, l: r.l, w: r.w, t: r.t, species: x.load.species || '', label: `${x.load.species ? x.load.species + ', ' : ''}${rowText(x.load, r)} · qoldi ${r.n} dona · ${[x.load.truck, fmtRel(x.load.at)].filter(Boolean).join(', ')}` });
+    }
+  }
   const [f, setF] = useState<StdDraft>(draft || {
-    l: cur?.l || 6000, w: cur?.w || null, t: cur?.t || null, species: cur?.species || '',
+    l: prefill?.l || cur?.l || 6000, w: prefill?.w || cur?.w || null, t: prefill?.t || cur?.t || null, species: prefill?.species ?? (cur?.species || ''),
     outs: cur ? cur.outs.map((o) => ({ key: uid(), ...o })) : [{ key: uid(), productId: woods[0]?.id || '', n: 1 }],
     name: cur?.name || '', note: cur?.note || ''
   });
@@ -895,14 +957,17 @@ function StandardForm({ id, then, draft }: { id?: string; then?: 'cut'; draft?: 
     if (id) await update('standards', id, data); else sid = (await put('standards', data)).id;
     await logEvent('standart', `Kesish standarti: ${data.name}`);
     toast('Standart saqlandi');
-    if (then === 'cut') openDialog('cut', { stdId: sid }); else closeDialog();
+    if (ret) ret(sid); else if (then === 'cut') openDialog('cut', { stdId: sid }); else closeDialog();
   });
-  const newProduct = (key: string) => openDialog('product', { onSaved: (pid: string) => openDialog('standard', { id, then, draft: { ...f, outs: f.outs.map((o) => (o.key === key ? { ...o, productId: pid } : o)) } }), onCancel: () => openDialog('standard', { id, then, draft: f }) });
+  const newProduct = (key: string) => openDialog('product', { onSaved: (pid: string) => openDialog('standard', { id, then, ret, draft: { ...f, outs: f.outs.map((o) => (o.key === key ? { ...o, productId: pid } : o)) } }), onCancel: () => openDialog('standard', { id, then, ret, draft: f }) });
+  const cancel = ret ? () => ret() : closeDialog;
+  const curSize = sizes.find((z) => z.l === f.l && z.w === f.w && z.t === f.t && (!f.species || z.species === f.species))?.key || '';
   return (
-    <Sheet title={id ? 'Standartni tahrirlash' : 'Yangi kesish standarti'} onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} label={then === 'cut' ? 'Saqlash va davom etish' : 'Saqlash'} />}>
+    <Sheet title={id ? 'Standartni tahrirlash' : 'Yangi kesish standarti'} onClose={cancel} footer={<Foot onSave={save} busy={busy} disabled={!!err} onCancel={cancel} label={then === 'cut' || ret ? 'Saqlash va davom etish' : 'Saqlash'} />}>
       <p class="small muted" style="margin:0">Bir marta yozing: <b>1 dona kirgan yog‘och nechta mahsulotga bo‘linadi</b>. Keyin “Arraladim” oynasida ro‘yxatdan tanlanadi — siz faqat necha dona arralanganini kiritasiz.</p>
       <div class="io io-in stack" style="gap:8px">
         <b><Icon name="tree" size={16} /> 1. Kiradigan yog‘och (1 dona)</b>
+        {sizes.length > 0 && <Field label="Qabul qilingan yukdan tanlash" hint="Tanlansa o‘lchami va turi o‘zi yoziladi. Boshqa o‘lcham bo‘lsa pastda qo‘lda yozing."><Select value={curSize} onChange={(v) => { const z = sizes.find((x) => x.key === v); if (z) set({ l: z.l, w: z.w, t: z.t, species: z.species }); }} placeholder="Yukdagi o‘lchamni tanlang" required options={sizes.map((z) => [z.key, z.label])} /></Field>}
         <div class="grid3">
           <Field label="Uzunligi"><NumInput value={f.l} onValue={(v) => set({ l: v })} scale={3} unit="m" maxDec={2} /></Field>
           <Field label="Eni"><NumInput value={f.w} onValue={(v) => set({ w: v })} scale={1} unit="sm" maxDec={1} placeholder="15" /></Field>
