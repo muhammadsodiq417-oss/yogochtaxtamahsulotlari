@@ -301,10 +301,13 @@ def run(viewport, tag):
         toast_has(page, 'Harajat yozildi')
         step(f'{tag}: harajat')
 
-        # 12. Kurs o‘zgarishi
-        page.locator('.rate-chip').click()
+        # 12. Kurs o‘zgarishi (kurs faqat Sozlamalarda, tepada yo‘q)
+        expect(page.locator('.top .rate-chip')).to_have_count(0)
+        expect(page.locator('.top', has_text='Lokal rejim')).to_have_count(0)
+        page.goto(URL + '#/settings')
+        page.locator('.rate-line button', has_text='O‘zgartirish').click()
         fill_num(page, '1 $ necha so‘m', '12 805')
-        page.get_by_role('button', name='Saqlash').click()
+        page.get_by_role('button', name='Saqlash', exact=True).click()
         toast_has(page, 'Kurs saqlandi')
         step(f'{tag}: kurs qo‘lda o‘zgartirildi')
 
@@ -746,7 +749,8 @@ def run_reset():
         page.goto(URL + '#/products')
         expect(page.get_by_text('Mix 100').first).to_be_visible()                 # o‘zimiz qo‘shgan mahsulot saqlandi
         expect(page.get_by_text('Taxta 25×150, 6 m')).to_have_count(0)            # namuna mahsulot o‘chdi
-        expect(page.locator('.rate-chip')).to_contain_text(re.compile(r'12\s000'))   # joriy kurs qayta yozildi
+        page.goto(URL + '#/settings')
+        expect(page.locator('.rate-line')).to_contain_text(re.compile(r'12\s000'))   # joriy kurs qayta yozildi
         page.goto(URL + '#/expenses')
         expect(page.get_by_text(re.compile(r'77\s000'))).to_have_count(0)
         expect(page.locator('.test-banner')).to_have_count(0)

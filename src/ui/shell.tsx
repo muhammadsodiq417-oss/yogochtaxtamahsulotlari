@@ -55,22 +55,41 @@ export function Brand({ small }: { small?: boolean }) {
   );
 }
 
-function SyncDot() {
+function syncInfo() {
   const st = sync.value;
   const pend = outboxCount.value;
-  if (mode.value === 'local') return <span class="small muted desk" title="Ma'lumot shu qurilmada saqlanadi">Lokal rejim</span>;
+  if (mode.value === 'local') return { color: 'var(--ink-3)', text: 'Lokal rejim: ma’lumot shu qurilmada', problem: false, err: '' };
   const color = st.status === 'online' && !pend ? 'var(--ok)' : st.status === 'error' ? 'var(--debt)' : 'var(--pine-2)';
   const text = st.status === 'offline' ? `Internetsiz${pend ? `, ${pend} ta navbatda` : ''}` : st.status === 'error' ? 'Server xatosi' : pend ? `${pend} ta yuborilmoqda` : 'Serverga yozildi';
-  return <span class="row nowrap" style="gap:6px;font-size:13px;color:var(--ink-2)" title={st.err || text}><span class="sync-dot" style={`background:${color}`} /><span class="desk">{text}</span></span>;
+  return { color, text, problem: st.status === 'offline' || st.status === 'error', err: st.err || '' };
 }
 
-export function RateChip() {
+/** Server holati (Sozlamalarda ko‘rsatiladi) */
+export function SyncStatus() {
+  const i = syncInfo();
+  return <span class="row nowrap" style="gap:6px" title={i.err || i.text}><span class="sync-dot" style={`background:${i.color}`} />{i.text}</span>;
+}
+
+/** Dollar kursi (Sozlamalarda ko‘rsatiladi) */
+export function RateLine() {
   const r = rate.value;
-  const boss = isBoss(role.value);
   return (
-    <button class={'rate-chip' + (r ? '' : ' missing')} onClick={() => boss && openDialog('rate')} aria-label="Dollar kursi" disabled={!boss && !!r}>
-      {r ? <>1 $ = {fmtRate(r)}</> : 'Kurs yo‘q'}{boss && <Icon name="edit" size={14} />}
-    </button>
+    <div class="row rate-line" style="justify-content:space-between">
+      <span>Dollar kursi: <b>{r ? <>1 $ = {fmtRate(r)} so‘m</> : 'kiritilmagan'}</b></span>
+      {isBoss(role.value) && <button class="btn sm" onClick={() => openDialog('rate')}><Icon name="edit" size={14} />O‘zgartirish</button>}
+    </div>
+  );
+}
+
+/** Tepada odatda hech narsa yo‘q. Faqat muammo bo‘lsa chiqadi: internet yo‘q, server xatosi yoki kurs kiritilmagan. */
+function TopAlerts() {
+  const i = syncInfo();
+  const noRate = !rate.value && isBoss(role.value);
+  return (
+    <>
+      {i.problem && <a href="#/settings" class="row nowrap" style="gap:6px;font-size:13px;color:var(--ink-2);text-decoration:none" title={i.err || i.text}><span class="sync-dot" style={`background:${i.color}`} /><span class="desk">{i.text}</span></a>}
+      {noRate && <button class="rate-chip missing" onClick={() => openDialog('rate')} aria-label="Dollar kursi">Kurs yo‘q<Icon name="edit" size={14} /></button>}
+    </>
   );
 }
 
@@ -119,8 +138,7 @@ export function Shell({ title, sub, children, actions, flush }: { title: string;
         <header class="top">
           <div class="title"><b>{title}</b>{sub && <span class="small muted">{sub}</span>}</div>
           {actions}
-          <SyncDot />
-          <RateChip />
+          <TopAlerts />
           {s && <button class="avatar mob" onClick={() => setMenu(true)} aria-label="Foydalanuvchi menyusi">{initials(s.name)}</button>}
         </header>
         <main class={'content' + (flush ? ' flush' : '')}><TestBanner />{isBoss(r) && cur !== 'audit' && !flush && <AuditBanner />}{children}</main>

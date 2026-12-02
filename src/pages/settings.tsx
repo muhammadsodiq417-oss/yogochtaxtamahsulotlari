@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'preact/hooks';
-import { Shell } from '../ui/shell';
+import { Shell, RateLine, SyncStatus } from '../ui/shell';
 import { Field, NumInput, MoneyInput, Seg, Empty, Kv, toast, ask } from '../ui/kit';
 import { Icon } from '../ui/icons';
 import { db, update, put } from '../data/store';
@@ -335,6 +335,7 @@ function Server() {
     <section class="panel stack">
       <h2 style="font-size:17px">Server</h2>
       <Kv k="Rejim" v={mode.value === 'server' ? 'Server (Firebase)' : 'Lokal: faqat shu qurilmada'} />
+      {mode.value === 'server' && <Kv k="Holat" v={<SyncStatus />} />}
       {cfg && <Kv k="Loyiha" v={cfg.projectId} />}
       <Kv k="Sozlama manbasi" v={BUILD_FB_CONFIG ? 'Ilovaga o‘rnatilgan' : cfg ? 'Shu qurilmada qo‘lda' : '—'} />
       {egasi && !BUILD_FB_CONFIG && (
@@ -361,6 +362,11 @@ export function SettingsPage() {
       {tabs.length > 1 && <Seg value={tab} onChange={setTab} options={tabs} />}
       {tab === 'general' && (
         <>
+          <section class="panel stack">
+            <h2 style="font-size:17px">Kurs va server</h2>
+            <RateLine />
+            <div class="row" style="justify-content:space-between"><span>Server</span><SyncStatus /></div>
+          </section>
           {boss && <Brand />}
           {boss && <ReportTime />}
           <section class="panel stack">
