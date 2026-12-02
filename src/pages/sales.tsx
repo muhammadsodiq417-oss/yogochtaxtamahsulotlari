@@ -12,7 +12,7 @@ import { fmtDateTime, fmtRel, toLocalInput, fromLocalInput, toDateInput, fromDat
 import { PAY_LABEL, type PayMethod, type SellUnit, type Sale } from '../data/types';
 import { go, back, route } from '../ui/router';
 import { isGoods, unitOf, decOf, fmtQ, fmtKg, weightOf, fullName } from '../lib/units';
-import { lotState, liveLots, lotPrice, type Lot } from '../domain/lots';
+import { lotState, liveLots, lotPrice, costFor, type Lot } from '../domain/lots';
 import type { Product } from '../data/types';
 
 /** Mahsulot belgisi: yog‘och — taxta, qurilish mollari — quti */
@@ -132,7 +132,23 @@ function SaleNew() {
   const cl = clientId ? maps.value.clients.get(clientId) : undefined;
   const afterDebt = (bal ? balToUZS(bal, rr) : 0) + convert(Math.max(0, debt), cur, 'UZS', rr);
   const overLimit = !!(cl?.limit && debt > 0 && afterDebt > cl.limit);
-  const err = !lines.length ? 'Mahsulotni tanlang' : !calc.some((c) => c.q) ? 'Miqdorni kiriting' : calc.some((c) => c.l.qty && c.q && c.q.dona <= 0) ? 'Miqdor juda kam' : calc.some((c) => c.q && (c.l.price === null || c.l.price < 0)) ? 'Narxni kiriting' : short.length ? `Omborda yetarli emas: ${short.map(([pid, n]) => { const pp = maps.value.products.get(pid); return `${pp?.name} (kerak ${fmtQ(pp, n)}, bor ${fmtQ(pp, stock.get(pid)?.dona || 0)})`; }).join('; ')}` : lotShort.length ? `Partiyada yetarli emas: ${lotShort.map((x) => `${x.c.p!.name}, ${x.t!.lotNo}-partiya (bor ${fmtQ(x.c.p, x.t!.qty)})`).join('; ')}` : disc < 0 || disc > itemsSum ? 'Chegirma noto‘g‘ri' : paid > total ? 'To‘lov summadan ko‘p' : debt > 0 && !clientId ? 'Nasiya uchun mijozni tanlang' : !rr ? 'Avval dollar kursini kiriting' : '';
+  // Sotuvchi: narxni faqat tushira oladi va tannarxdan past sota olmaydi (tannarxning o‘zi unga ko‘rsatilmaydi)
+  const seller = r === 'sotuvchi';
+  const priceErr = (() => {
+    if (!seller) return '';
+    let costAll = 0;
+    for (const c of calc) {
+      if (!c.q || !c.p || c.l.price === null) continue;
+      const list = defPrice(c.l.productId, cur, c.l.lot);
+      if (list !== null && c.l.price > list) return `${c.p.name}: narxni faqat tushirish mumkin (ko‘pi bilan ${fmtAmt(cur, list)})`;
+      const cost = costFor(ls, c.l.productId, c.q.dona, c.l.lot);
+      costAll += cost;
+      if (cost > 0 && convert(c.sum, cur, 'UZS', rr) < cost) return `${c.p.name}: bu narxda sotib bo‘lmaydi, tannarxdan past`;
+    }
+    if (costAll > 0 && convert(total, cur, 'UZS', rr) < costAll) return 'Chegirma bilan tannarxdan past bo‘lib qoladi: chegirmani kamaytiring';
+    return '';
+  })();
+  const err = !lines.length ? 'Mahsulotni tanlang' : !calc.some((c) => c.q) ? 'Miqdorni kiriting' : calc.some((c) => c.l.qty && c.q && c.q.dona <= 0) ? 'Miqdor juda kam' : calc.some((c) => c.q && (c.l.price === null || c.l.price < 0)) ? 'Narxni kiriting' : priceErr ? priceErr : short.length ? `Omborda yetarli emas: ${short.map(([pid, n]) => { const pp = maps.value.products.get(pid); return `${pp?.name} (kerak ${fmtQ(pp, n)}, bor ${fmtQ(pp, stock.get(pid)?.dona || 0)})`; }).join('; ')}` : lotShort.length ? `Partiyada yetarli emas: ${lotShort.map((x) => `${x.c.p!.name}, ${x.t!.lotNo}-partiya (bor ${fmtQ(x.c.p, x.t!.qty)})`).join('; ')}` : disc < 0 || disc > itemsSum ? 'Chegirma noto‘g‘ri' : paid > total ? 'To‘lov summadan ko‘p' : debt > 0 && !clientId ? 'Nasiya uchun mijozni tanlang' : !rr ? 'Avval dollar kursini kiriting' : '';
   const setLine = (k: string, patch: Partial<Line>) => setLines(lines.map((l) => l.key === k ? { ...l, ...patch } : l));
   const save = async () => {
     if (err || busy) { if (err) toast(err, true); return; }
@@ -207,6 +223,7 @@ function SaleNew() {
                   <Field label={`Narx, 1 ${isGoods(c.p) ? unitOf(c.p) : UNIT_LABEL[c.p?.unit || 'm3']}`}><MoneyInput value={c.l.price} onValue={(v) => setLine(c.l.key, { price: v })} cur={cur} /></Field>
                   <Field label="Summa"><div class="inp" style="display:flex;align-items:center;justify-content:flex-end;background:var(--surface-2);font-weight:700">{fmtAmt(cur, c.sum)}</div></Field>
                 </div>
+                {seller && <div class="small muted">Narxni faqat tushirish mumkin, tannarxdan pastga emas.</div>}
                 {c.p && pv > 0 && <div class="small muted">1 dona = {fmtVol(pv, 4)}</div>}
               </div>
             );

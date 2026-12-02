@@ -93,12 +93,13 @@ function BatchForm({ orderId }: { orderId?: string }) {
     // Arrachi o‘zi uchun beradi: o‘zi partiyada bo‘lishi shart (ish haqi shunga yoziladi)
     const ws = role.value === 'arrachi' && me.empId && !workers.includes(me.empId) ? [me.empId, ...workers] : workers;
     await put('batches', { at, loadId, machineId, workers: ws, rows, count: n, vol, status: 'open', ...(oid ? { orderId: oid } : {}) });
-    toast(`Arraga berildi: ${n} dona, ${fmtVol(vol)}`); closeDialog();
+    toast(`${role.value === 'arrachi' ? 'Belgilandi' : 'Arraga berildi'}: ${n} dona, ${fmtVol(vol)}`); closeDialog();
   });
   if (!loads.length) return <Sheet title="Arraga berish" onClose={closeDialog}><div class="empty"><b>Omborda {raw()} yo‘q</b><span>Avval yuk qabul qiling.</span>{can(role.value, 'loads') && <button class="btn pri" onClick={() => { closeDialog(); go('loads/new'); }}>Yuk qabul qilish</button>}</div></Sheet>;
   const lm = maps.value.loads;
+  const sawyer = role.value === 'arrachi';
   return (
-    <Sheet title={`${Raw()}ni arraga berish`} onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} label="Arraga berish" />}>
+    <Sheet title={sawyer ? 'Yukdan olish' : `${Raw()}ni arraga berish`} onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} label={sawyer ? 'Yukdan oldim' : 'Arraga berish'} />}>
       {orders.length > 0 && <Field label="Buyruq bo‘yicha"><Select value={oid} onChange={(v) => (v ? pickOrder(v) : setOid(''))} placeholder="Buyruqsiz" options={orders.map((o) => [o.id, `${o.raw || rawLabel(lm.get(o.loadId))}: ${fmtVol(o.inVol)} → ${o.lines.map((l) => maps.value.products.get(l.productId)?.name || '').join(' + ')}`])} /></Field>}
       {ord ? (
         <div class="io io-in">
@@ -107,7 +108,7 @@ function BatchForm({ orderId }: { orderId?: string }) {
           <span class="small">Buyruq: {fmtVol(ord.order.inVol)}, berildi {fmtVol(ord.givenVol)}, qoldi <b>{fmtVol(orderLeft)}</b></span>
         </div>
       ) : (
-        <Field label="Qaysi yukdan"><Select value={loadId} onChange={(v) => { setLoadId(v); setPick({}); setManVol(null); }} options={loads.map((x) => [x.load.id, `${rawLabel(x.load, x.restRows)} · ${maps.value.suppliers.get(x.load.supplierId)?.name || ''} · qoldi ${fmtVol(x.restVol)}, ${x.restCount} ta`])} /></Field>
+        <Field label="Qaysi yukdan"><Select value={loadId} onChange={(v) => { setLoadId(v); setPick({}); setManVol(null); }} options={loads.map((x) => [x.load.id, [rawLabel(x.load, x.restRows), x.load.truck, fmtRel(x.load.at), maps.value.suppliers.get(x.load.supplierId)?.name, `qoldi ${fmtVol(x.restVol)}, ${x.restCount} ta`].filter(Boolean).join(' · ')])} /></Field>
       )}
       <Field label="Stanok"><Seg value={machineId} onChange={setMachineId} options={machines.map((m) => [m.id, m.name])} /></Field>
       <Field label="Arrachilar" hint="Ishbay haqi tanlanganlar o‘rtasida teng bo‘linadi">
@@ -115,7 +116,7 @@ function BatchForm({ orderId }: { orderId?: string }) {
       </Field>
       {s && gost && (
         <div class="stack" style="gap:6px">
-          <div class="muted small">{s.load.method === 'size' ? `Qaysi o‘lchamdan nechta ${raw()} beriladi` : `Diametr bo‘yicha nechta ${raw()} beriladi (${fmtLen(s.load.len)} uzunlik)`}</div>
+          <div class="muted small">{s.load.method === 'size' ? (sawyer ? `Qaysi o‘lchamdan nechta ${raw()} oldingiz` : `Qaysi o‘lchamdan nechta ${raw()} beriladi`) : `Diametr bo‘yicha nechta ${raw()} beriladi (${fmtLen(s.load.len)} uzunlik)`}</div>
           {s.restRows.map((r) => (
             <div key={r.d} class="row" style="justify-content:space-between;gap:8px">
               <span style="min-width:120px"><b>{rowText(s.load, r)}</b> <span class="muted small">qoldi {r.n} ta</span></span>
@@ -714,13 +715,14 @@ function AdjustForm({ productId }: { productId?: string }) {
 }
 
 /* ---------- Foydalanuvchi ---------- */
-function UserForm({ id }: { id?: string }) {
+/** Hodim kartasidan ochilsa: ismi, roli (lavozimiga qarab) va hodim kartasi oldindan to‘ldiriladi */
+function UserForm({ id, empId: emp0, name: name0, role: role0 }: { id?: string; empId?: string; name?: string; role?: Role }) {
   const cur = id ? db.value.users.find((u) => u.id === id) : null;
-  const [name, setName] = useState(cur?.name || '');
+  const [name, setName] = useState(cur?.name || name0 || '');
   const [login, setLogin] = useState(cur?.login || '');
   const [pass, setPass] = useState('');
-  const [r, setR] = useState<Role>(cur?.role || 'sotuvchi');
-  const [empId, setEmpId] = useState(cur?.empId || '');
+  const [r, setR] = useState<Role>(cur?.role || role0 || 'sotuvchi');
+  const [empId, setEmpId] = useState(cur?.empId || emp0 || '');
   const [mids, setMids] = useState<string[]>(cur?.machineIds || []);
   const [busy, run] = useBusy();
   const loginOk = /^[a-z0-9._-]{3,32}$/.test(login.trim().toLowerCase());
@@ -743,7 +745,7 @@ function UserForm({ id }: { id?: string }) {
       <Field label="Login" hint={cur ? 'Loginni o‘zgartirib bo‘lmaydi' : 'Masalan: nodira.savdo'}><input class="inp" value={login} disabled={!!cur} autoCapitalize="none" autoComplete="off" onInput={(e) => setLogin((e.target as HTMLInputElement).value.toLowerCase())} /></Field>
       {(!cur || !isServer()) && <Field label={cur ? 'Yangi parol (o‘zgartirish uchun)' : 'Parol'} hint="Kamida 8 belgi"><input class="inp" type="password" autoComplete="new-password" value={pass} onInput={(e) => setPass((e.target as HTMLInputElement).value)} /></Field>}
       <Field label="Roli" hint={r === 'dasturchi' ? 'Dasturchi: hamma bo‘limni ko‘radi va dasturni istalgan payt qayta ishga tushira oladi (egasi — faqat 1 marta). Faqat ishonchli dasturchiga bering.' : undefined}><Select value={r} onChange={(v) => setR(v as Role)} options={(Object.keys(ROLE_LABEL) as Role[]).filter((x) => x !== 'egasi' || cur?.role === 'egasi').map((x) => [x, ROLE_LABEL[x]])} /></Field>
-      <div class="small muted">{r === 'menejer' ? 'Hamma bo‘lim, foydalanuvchilar va brenddan tashqari.' : r === 'sotuvchi' ? 'Sotuv, qaytarish, mijozlar, nasiya, harajat.' : r === 'omborchi' ? 'Yuk qabul, arra sexi, ombor, ta’minotchilar, davomat.' : r === 'arrachi' ? 'Faqat arra sexi: arraga berish, tayyor mahsulot, o‘z ish haqi.' : 'Hamma narsa.'}</div>
+      <div class="small muted">{r === 'menejer' ? 'Hamma bo‘lim, foydalanuvchilar va brenddan tashqari.' : r === 'sotuvchi' ? 'Sotuv, qaytarish, mijozlar, nasiya, harajat. Foyda, tannarx va hisobotlar ko‘rinmaydi. Narxni faqat tushira oladi, tannarxdan pastga emas.' : r === 'omborchi' ? 'Yuk qabul, arra sexi, ombor, ta’minotchilar, davomat.' : r === 'arrachi' ? 'Faqat arra sexi: kelgan yukdan qaysi o‘lchamdan nechta olganini belgilaydi, tayyor mahsulot, o‘z ish haqi. Foyda va hisobotlar ko‘rinmaydi.' : 'Hamma narsa.'}</div>
       <Field label="Hodim kartasi bilan bog‘lash" hint="Ish haqi ko‘rinishi uchun"><Select value={empId} onChange={setEmpId} placeholder="Bog‘lanmagan" options={activeEmployees.value.map((e) => [e.id, e.name])} /></Field>
       {r === 'arrachi' && <Field label="Qaysi stanoklar" hint="Tanlanmasa hammasi"><div class="row" style="gap:6px">{activeMachines.value.map((m) => { const on = mids.includes(m.id); return <button type="button" key={m.id} class={'chip ' + (on ? 'saw' : 'neutral')} style="height:38px;border:0;cursor:pointer" onClick={() => setMids(on ? mids.filter((x) => x !== m.id) : [...mids, m.id])}>{m.name}</button>; })}</div></Field>}
     </Sheet>

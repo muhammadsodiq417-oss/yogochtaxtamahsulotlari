@@ -1,7 +1,7 @@
 /* Tannarx partiyalari, kesish standarti va qayta ishga tushirish ruxsati */
 import { describe, it, expect } from 'vitest';
 import { emptyDB } from '../src/data/store';
-import { lotState, liveLots, lotPrice, lotAlerts, lotUnitCost } from '../src/domain/lots';
+import { lotState, liveLots, lotPrice, lotAlerts, lotUnitCost, costFor } from '../src/domain/lots';
 import { cogs } from '../src/domain/finance';
 import { stdPiece, stdOutVol, stdPay, stdFits, stdReport, stdAutoName, stdInText } from '../src/domain/standards';
 import { outputPay } from '../src/domain/calc';
@@ -150,5 +150,17 @@ describe('Qayta ishga tushirish va dasturchi roli', () => {
     expect(can('dasturchi', 'users')).toBe(false);
     expect(can('arrachi', 'standards')).toBe(true);
     expect(can('sotuvchi', 'standards')).toBe(false);
+  });
+});
+
+describe('Sotuvchi uchun tannarx chegarasi (costFor)', () => {
+  it('sotuvdagidek: avval tanlangan partiyadan, keyin eskisidan; holat o‘zgarmaydi', () => {
+    const st = lotState(fixture());
+    // Sement: 100 qop × 55 000 (eski), 60 qop × 58 000 (yangi)
+    expect(costFor(st, 'se', 1_000)).toBe(55_000);
+    expect(costFor(st, 'se', 2_000, liveLots(st, 'se')[1].id)).toBe(116_000);
+    expect(costFor(st, 'se', 101_000)).toBe(5_500_000 + 58_000);   // eski tugab, 1 qop yangisidan
+    expect(liveLots(st, 'se')[0].qty).toBe(100_000);                  // hech narsa sarflanmadi
+    expect(costFor(st, 'yoq', 5)).toBe(0);
   });
 });

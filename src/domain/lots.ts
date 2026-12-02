@@ -182,6 +182,22 @@ export function lotPrice(p: { price: number; lotPrice?: Record<string, number> }
   return typeof v === 'number' && v >= 0 ? v : p.price;
 }
 
+/** Hozir sotilsa tannarxi qancha bo‘ladi (so‘m): sotuvdagi kabi — avval tanlangan partiyadan, keyin eskisidan (FIFO). Holat o‘zgarmaydi. */
+export function costFor(st: LotState, productId: string, dona: number, prefer?: string): number {
+  const a = st.lots.get(productId) || [];
+  const order = prefer ? [...a.filter((l) => l.id === prefer), ...a.filter((l) => l.id !== prefer)] : a;
+  let left = dona, cost = 0;
+  for (const l of order) {
+    if (left <= 0) break;
+    if (l.qty <= 0) continue;
+    const n = Math.min(left, l.qty);
+    cost += n === l.qty ? l.val : mulDivRound(l.val, n, l.qty);
+    left -= n;
+  }
+  if (left > 0 && a.length) cost += mulDivRound(a[a.length - 1].unit, left, 1000);
+  return cost;
+}
+
 /** 1 asosiy birlik tannarxi → ko‘rsatish uchun: yog‘ochda 1 dona, tovarda 1 birlik (so‘m) */
 export const lotUnitCost = (l: Lot, goods: boolean) => (goods ? l.unit : Math.round(l.unit / 1000));
 

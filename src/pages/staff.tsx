@@ -10,10 +10,40 @@ import { payroll, live } from '../domain/calc';
 import { fmtUZS, fmtVol, fmtScaled, sum, fmtAmt, fmtInt } from '../lib/num';
 import { maps } from '../ui/hooks';
 import { rangeOf, fmtDateTime, fmtDate, dayKey } from '../lib/dates';
-import { PAY_LABEL } from '../data/types';
+import { PAY_LABEL, ROLE_LABEL, type Role } from '../data/types';
 import { go, back, route } from '../ui/router';
 
 const PAY_TXT = { kunbay: 'Kunbay', ishbay: 'Ishbay', oylik: 'Oylik' };
+/** Lavozimiga qarab ilovadagi roli (login berishda oldindan tanlanadi) */
+const roleOf = (position?: string): Role => position === 'Sotuvchi' ? 'sotuvchi' : position === 'Omborchi' ? 'omborchi' : 'arrachi';
+/** Hodim kartasiga bog‘langan login (bo‘lsa) */
+const userOf = (empId: string) => db.value.users.find((u) => u.empId === empId && !u.del);
+
+/** Hodimning ilovaga kirishi: login va paroli bor-yo‘qligi; egasi shu yerdan beradi */
+function AppAccess({ empId, name, position }: { empId: string; name: string; position?: string }) {
+  const r = role.value;
+  const u = userOf(empId);
+  const egasi = r === 'egasi';
+  return (
+    <section class="panel stack" style="gap:8px" aria-label="Ilovaga kirish">
+      <h2 style="font-size:17px">Ilovaga kirish</h2>
+      {u ? (
+        <>
+          <Kv k="Login" v={<b>{u.login}</b>} />
+          <Kv k="Roli" v={ROLE_LABEL[u.role]} />
+          <Kv k="Holati" v={u.active ? 'Faol' : 'To‘xtatilgan'} cls={u.active ? '' : 'debt'} />
+          {egasi && <div class="row"><button class="btn sm" onClick={() => openDialog('user', { id: u.id })}><Icon name="edit" size={16} />Tahrirlash</button></div>}
+        </>
+      ) : (
+        <>
+          <span class="small muted">Hali login yo‘q. Login va parol berilsa, {name} o‘z telefonidan kirib ishlaydi: {roleOf(position) === 'sotuvchi' ? 'sotuv qiladi' : roleOf(position) === 'omborchi' ? 'yuk qabul qiladi, omborni yuritadi' : 'kelgan yukdan nechta olganini belgilaydi, tayyor mahsulotni kiritadi'}. Foyda va hisobotlarni ko‘rmaydi.</span>
+          {egasi ? <div class="row"><button class="btn pri" onClick={() => openDialog('user', { empId, name, role: roleOf(position) })}><Icon name="lock" size={18} />Login va parol berish</button></div> : <span class="small">Login va parolni egasi beradi.</span>}
+        </>
+      )}
+    </section>
+  );
+}
+
 const units = (u: number, label: string) => label.startsWith('m³') ? fmtVol(u) : label === 'dona' ? `${Math.round(u)} dona` : `${fmtScaled(Math.round(u * 10), 1, 1, true)} kun`;
 
 export function StaffPage() {
@@ -38,7 +68,7 @@ export function StaffPage() {
       {rows.length > 0 && (
         <div class="tbl-wrap"><table class="tbl">
           <thead><tr><th>Hodim</th><th>Turi</th><th class="r">Ish</th><th class="r">Hisoblandi</th><th class="r">Berildi</th><th class="r">Qoldi</th></tr></thead>
-          <tbody>{rows.map(({ e, p }) => <tr key={e.id} style="cursor:pointer" onClick={() => go('staff/' + e.id)}><td><b>{e.name}</b><div class="small muted">{e.position}</div></td><td>{PAY_TXT[e.pay]}</td><td class="r">{units(p.units, p.unitLabel)}</td><td class="r">{fmtUZS(p.earned)}</td><td class="r">{fmtUZS(p.paid)}</td><td class={'r' + (p.balance > 0 ? ' debt' : '')}><b>{fmtUZS(p.balance)}</b></td></tr>)}</tbody>
+          <tbody>{rows.map(({ e, p }) => <tr key={e.id} style="cursor:pointer" onClick={() => go('staff/' + e.id)}><td><b>{e.name}</b><div class="small muted">{e.position}{boss && userOf(e.id) ? `, login: ${userOf(e.id)!.login}` : ''}</div></td><td>{PAY_TXT[e.pay]}</td><td class="r">{units(p.units, p.unitLabel)}</td><td class="r">{fmtUZS(p.earned)}</td><td class="r">{fmtUZS(p.paid)}</td><td class={'r' + (p.balance > 0 ? ' debt' : '')}><b>{fmtUZS(p.balance)}</b></td></tr>)}</tbody>
         </table></div>
       )}
     </Shell>
@@ -72,6 +102,7 @@ function EmpView({ id }: { id: string }) {
         {boss && <button class="btn" onClick={() => openDialog('employee', { id })}><Icon name="edit" size={18} />Tahrirlash</button>}
         {boss && <button class="btn ghost danger" onClick={deactivate}>Ishdan bo‘shatish</button>}
       </div>
+      {boss && <AppAccess empId={id} name={e.name} position={e.position} />}
       <div class="cols">
         {boss && <section class="stack" style="gap:6px"><h2 style="font-size:17px">To‘lovlar</h2>
           {pays.length ? pays.map((x) => <div key={x.id} class="li" style="cursor:default"><span class="t">{{ avans: 'Avans', oylik: 'Ish haqi', bonus: 'Bonus', jarima: 'Jarima' }[x.kind]}</span><span class="v">{fmtAmt('UZS', x.amt)}</span><span class="s">{fmtDateTime(x.at)}{x.kind === 'avans' || x.kind === 'oylik' ? `, ${PAY_LABEL[x.method]}` : ''}{x.note ? `, ${x.note}` : ''}</span><span class="vs"><button class="btn sm ghost danger" onClick={() => voidPay(x.id)}>Bekor</button></span></div>) : <Empty title="Bu davrda to‘lov yo‘q" />}

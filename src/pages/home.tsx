@@ -86,7 +86,7 @@ export function Home() {
 
   return (
     <Shell title="Bosh panel" sub={fmtLong(day) + (isToday ? ', ' + fmtTime(Date.now()) : '')} flush>
-      {r === 'arrachi' && <><OrdersStrip /><MyWork day={day} dEnd={dEnd} /></>}
+      {r === 'arrachi' && <><SawyerActions /><OrdersStrip /><MyWork day={day} dEnd={dEnd} /></>}
       {r === 'sotuvchi' && <MySales day={day} dEnd={dEnd} />}
       <section class="hero">
         <div class="row between" style="gap:8px">
@@ -120,7 +120,7 @@ export function Home() {
 
       {boss && <DailyCard day={day} compact />}
 
-      {(can(r, 'batches') || can(r, 'outputs')) && (
+      {(can(r, 'batches') || can(r, 'outputs')) && r !== 'arrachi' && (
         <div class="row no-print" style="gap:8px">
           {can(r, 'batches') && <button class="btn" onClick={() => openDialog('batch')}><Icon name="saw" size={18} />Arraga berish</button>}
           {can(r, 'outputs') && <button class="btn" onClick={() => openDialog('output')}><Icon name="out" size={18} />Tayyor mahsulot</button>}
@@ -207,6 +207,19 @@ function MySales({ day, dEnd }: { day: number; dEnd: number }) {
       </div>
       {by.size > 0 && <div class="small">{[...by.entries()].map(([id, q]) => `${pm.get(id)?.name || ''} ${fmtQ(pm.get(id), q)}`).join(' · ')}</div>}
       {lows.length > 0 && <div class="alert warn">Kam qolgan: {lows.slice(0, 8).map((x) => `${x.product.name} (${fmtQ(x.product, x.left)})`).join(', ')}</div>}
+    </section>
+  );
+}
+
+/** Arrachi telefonni ochganda birinchi ko‘radigani: yukdan olganini belgilash va tayyor mahsulot */
+function SawyerActions() {
+  return (
+    <section class="panel stack no-print" style="gap:8px" aria-label="Arrachi amallari">
+      <div class="row" style="gap:8px">
+        <button class="btn pri lg grow" onClick={() => openDialog('batch')}><Icon name="saw" size={20} />Yukdan oldim</button>
+        <button class="btn lg grow" onClick={() => openDialog('output')}><Icon name="out" size={20} />Tayyor mahsulot</button>
+      </div>
+      <span class="small muted">Kelgan yukdan qaysi o‘lchamdan nechta olganingizni “Yukdan oldim” bilan belgilang. Admin ham belgilay oladi.</span>
     </section>
   );
 }
