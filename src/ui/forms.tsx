@@ -494,7 +494,9 @@ function ProductForm({ id, goods, onSaved }: { id?: string; goods?: boolean; onS
   const [l, setL] = useState<number | null>(cur?.l || 6000);
   const [name, setName] = useState(cur?.name || '');
   const [species, setSpecies] = useState(cur?.species || settings.value.species?.[0] || '');
-  const [cat, setCat] = useState(cur?.cat ?? (goods ? (cats.find((c) => /qurilish/i.test(c)) || cats[0] || '') : (cats.find((c) => /yog/i.test(c)) || '')));
+  const defCat = (k: 'wood' | 'goods') => (k === 'goods' ? (cats.find((c) => /qurilish/i.test(c)) || cats[0] || '') : (cats.find((c) => /yog/i.test(c)) || ''));
+  const [cat, setCat] = useState(cur?.cat ?? defCat(goods ? 'goods' : 'wood'));
+  const pickKind = (k: 'wood' | 'goods') => { if (!cur && cat === defCat(pk)) setCat(defCat(k)); setPk(k); };
   const [gunit, setGunit] = useState<GoodsUnit>(cur?.gunit || 'dona');
   const custom = settings.value.customUnits || [];
   const [ulabel, setUlabel] = useState(cur?.ulabel || custom[0]?.label || '');
@@ -540,7 +542,7 @@ function ProductForm({ id, goods, onSaved }: { id?: string; goods?: boolean; onS
   });
   return (
     <Sheet title={id ? 'Mahsulotni tahrirlash' : isG ? 'Yangi tovar' : 'Yangi mahsulot'} onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} />}>
-      {!id && <Seg value={pk} onChange={setPk} options={[['wood', 'Yog‘och mahsuloti (arradan)'], ['goods', 'Qurilish mollari (tovar)']]} />}
+      {!id && <Seg value={pk} onChange={pickKind} label="Turi" options={[['wood', 'Yog‘och mahsuloti (arradan)'], ['goods', 'Qurilish mollari (tovar)']]} />}
       <Field label="Kategoriya"><Picker value={cat} onChange={setCat} items={cats.map((c) => ({ id: c, name: c }))} placeholder="Kategoriyani tanlang" addLabel="Yangi kategoriya" onAdd={isBoss(role.value) ? addCat : undefined} /></Field>
       {isG ? (
         <>

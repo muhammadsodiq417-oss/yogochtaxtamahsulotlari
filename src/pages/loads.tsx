@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { Shell } from '../ui/shell';
 import { Field, NumInput, MoneyInput, Seg, Select, Stepper, Picker, Empty, SearchBox, useMore, toast, ask, Kv } from '../ui/kit';
 import { Icon } from '../ui/icons';
-import { db, put, voidDoc, uid } from '../data/store';
+import { db, put, update, voidDoc, uid } from '../data/store';
 import { role, logEvent } from '../data/auth';
 import { can, isBoss } from '../data/perm';
 import { maps, settings, rate, dual, activeProducts } from '../ui/hooks';
@@ -106,6 +106,9 @@ function LoadNew() {
   const [truck, setTruck] = useState('');
   const [driver, setDriver] = useState('');
   const [species, setSpecies] = useState(sets.species?.[0] || 'Qarag‘ay');
+  // Ro‘yxatda yo‘q yog‘och turi qo‘lda yoziladi (egasi/menejer saqlasa ro‘yxatga ham qo‘shiladi)
+  const [spOther, setSpOther] = useState(!(sets.species || []).length);
+  const sp = species.trim();
   const [method, setMethod] = useState<Method>('size');
   // O‘lcham bo‘yicha: uzunlik × eni × qalinligi × soni
   const [sizeRows, setSizeRows] = useState<LoadRow[]>([]);
@@ -165,7 +168,7 @@ function LoadNew() {
   const gPd = gPaid ?? 0;
   const gGrams = sum(gOk.map((c) => weightOf(c.p, c.base)));
   const gErr = !gOk.length ? 'Qurilish mollari: tovar va miqdorni kiriting' : gOk.some((c) => c.l.price === null || c.l.price < 0) ? 'Qurilish mollari: kirim narxini kiriting' : new Set(gOk.map((c) => c.l.productId)).size !== gOk.length ? 'Bir tovar ikki qatorda: birlashtiring' : gPd < 0 || gPd > gTotal ? 'Tovar uchun to‘lov jami summadan oshmasin' : '';
-  const wErr = lenErr ? lenErr : cnt <= 0 ? `${Raw()} sonini kiriting` : vol <= 0 ? 'Hajm 0' : price === null || price < 0 ? '1 m³ narxini kiriting' : (paid || 0) < 0 || (paid || 0) > total ? 'To‘langan summa jami summadan oshmasin' : '';
+  const wErr = sp.length < 2 ? 'Yog‘och turi nomini yozing' : sp.length > 40 ? 'Yog‘och turi nomi juda uzun' : lenErr ? lenErr : cnt <= 0 ? `${Raw()} sonini kiriting` : vol <= 0 ? 'Hajm 0' : price === null || price < 0 ? '1 m³ narxini kiriting' : (paid || 0) < 0 || (paid || 0) > total ? 'To‘langan summa jami summadan oshmasin' : '';
   const err = !supplierId ? 'Ta’minotchini tanlang' : hasWood && wErr ? wErr : hasGoods && gErr ? gErr : !r100 ? 'Avval dollar kursini kiriting' : '';
   const tap = (d: number) => setTally({ ...tally, [d]: Math.max(0, (tally[d] || 0) + (minus ? -1 : 1)) });
   const addRow = () => { if (!dIn || !gostVolume(dIn, realLen)) { toast(`${dIn || ''} sm diametr ${fmtLen(realLen)} uchun jadvalda yo‘q`, true); return; } setTally({ ...tally, [dIn]: (tally[dIn] || 0) + nIn }); setDIn(null); setNIn(1); };
@@ -176,8 +179,9 @@ function LoadNew() {
     setBusy(true);
     try {
       const tr = truck.trim().toUpperCase(), dr = driver.trim(), nt = note.trim();
-      const doc = hasWood ? await put('loads', { at, supplierId, truck: tr, driver: dr, species, len: loadLen, method: m, rows, count: cnt, vol, price: price!, cur, total, rate100: r100, paid: paid || 0, payMethod, note: nt }) : null;
+      const doc = hasWood ? await put('loads', { at, supplierId, truck: tr, driver: dr, species: sp, len: loadLen, method: m, rows, count: cnt, vol, price: price!, cur, total, rate100: r100, paid: paid || 0, payMethod, note: nt }) : null;
       const rc = hasGoods ? await put('receipts', { at, supplierId, ...(doc ? { loadId: doc.id } : {}), items: gOk.map((c) => ({ productId: c.l.productId, dona: c.base, price: c.l.price!, sum: c.sum })), cur: gCur, total: gTotal, rate100: r100, paid: gPd, payMethod, note: [tr && `Mashina ${tr}`, nt].filter(Boolean).join('. ') }) : null;
+      if (doc && isBoss(role.value) && !(sets.species || []).includes(sp)) { try { await update('settings', 'main', { species: [...(sets.species || []), sp] }); } catch { /* ro‘yxatga qo‘shilmasa ham yuk saqlangan */ } }
       toast(doc && rc ? `Yuk qabul qilindi: ${fmtVol(vol)} va ${gOk.length} xil tovar` : doc ? `Yuk qabul qilindi: ${fmtVol(vol)}` : `Tovar kirimi saqlandi: ${gOk.length} xil, ${fmtAmt(gCur, gTotal)}`);
       go(doc ? 'loads/' + doc.id : 'supply/' + rc!.id);
     } catch (e: any) { toast(e?.message || 'Xato', true); } finally { setBusy(false); }
@@ -195,7 +199,8 @@ function LoadNew() {
             <Field label="Haydovchi"><input class="inp" value={driver} onInput={(e) => setDriver((e.target as HTMLInputElement).value)} /></Field>
           </div>
           {hasWood && <>
-          <Field label="Yog‘och turi"><Seg value={species} onChange={setSpecies} options={(sets.species || []).map((s) => [s, s])} /></Field>
+          <Field label="Yog‘och turi"><Seg value={spOther ? '+' : species} onChange={(v) => { if (v === '+') { setSpOther(true); setSpecies(''); } else { setSpOther(false); setSpecies(v); } }} options={[...(sets.species || []).map((s) => [s, s] as [string, string]), ['+', '+ Qo‘lda yozish']]} /></Field>
+          {spOther && <Field label="Yog‘och turi nomi" hint={isBoss(role.value) ? 'Saqlanganda ro‘yxatga ham qo‘shiladi, keyingi safar tanlanadi' : 'Faqat shu yuk uchun yoziladi'}><input class="inp" value={species} maxLength={40} placeholder="Masalan: Listvennitsa" autoFocus onInput={(e) => setSpecies((e.target as HTMLInputElement).value)} /></Field>}
           <Field label="Hajm qanday hisoblanadi">
             <Seg value={method} onChange={(v) => setMethod(v as Method)} options={[['size', 'O‘lcham bo‘yicha'], ['gost', 'Dumaloq (GOST)'], ['manual', 'Hajmni qo‘lda yozish']]} />
           </Field>

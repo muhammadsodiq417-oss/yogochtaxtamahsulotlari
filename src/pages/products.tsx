@@ -56,12 +56,12 @@ function ProductList() {
   const avgCost = (p: Product) => { if (!cg) return 0; const v = cg.prodValue.get(p.id) || 0, qy = cg.prodQty.get(p.id) || 0; return qy > 0 ? (isGoods(p) ? mulDivRound(v, 1000, qy) : Math.round(v / qy)) : 0; };
   return (
     <Shell title="Mahsulotlar" sub={`${nWood + nGoods} xil: yog‘och mahsuloti ${nWood}, qurilish mollari ${nGoods}`}
-      actions={boss ? <div class="row" style="gap:6px"><button class="btn pri sm" onClick={() => openDialog('product')}><Icon name="plus" size={18} />Mahsulot</button><button class="btn sm" onClick={() => openDialog('product', { goods: true })}><Icon name="plus" size={18} />Tovar</button></div> : null}>
+      actions={boss ? <button class="btn pri sm" onClick={() => openDialog('product', kind === 'goods' ? { goods: true } : {})}><Icon name="plus" size={18} />Mahsulot</button> : null}>
       <div class="row" style="gap:8px"><SearchBox value={q} onInput={setQ} placeholder="Nomi yoki kategoriya" /></div>
       <Seg value={kind} onChange={setKind} options={[['', 'Hammasi'], ['wood', 'Yog‘och mahsuloti'], ['goods', 'Qurilish mollari']]} label="Turi" />
       {cats.length > 1 && <Seg small value={cat} onChange={setCat} options={[['', 'Hamma kategoriya'], ...cats.map((c) => [c, c] as [string, string])]} label="Kategoriya" />}
       {lows.size > 0 && !hidden && <div class="alert warn">Kam qolgan: {[...lows].map((x) => d.products.find((p) => p.id === x)?.name).join(', ')}</div>}
-      {!list.length && <Empty title={hidden ? 'Yashirilgan mahsulot yo‘q' : all.length ? 'Topilmadi' : 'Hali mahsulot yo‘q'} text={all.length ? undefined : 'Arradan chiqadigan taxta, brus kabi mahsulotlarni (o‘lchami bilan) va sotib olinadigan qurilish mollarini (kg, qop, litr…) qo‘shing.'} action={boss && !all.length && <div class="row" style="gap:8px;justify-content:center"><button class="btn pri" onClick={() => openDialog('product')}>Yog‘och mahsuloti</button><button class="btn" onClick={() => openDialog('product', { goods: true })}>Tovar</button></div>} />}
+      {!list.length && <Empty title={hidden ? 'Yashirilgan mahsulot yo‘q' : all.length ? 'Topilmadi' : 'Hali mahsulot yo‘q'} text={all.length ? undefined : 'Arradan chiqadigan taxta, brus kabi mahsulotlarni (o‘lchami bilan) va sotib olinadigan qurilish mollarini (kg, qop, litr…) qo‘shing.'} action={boss && !all.length && <button class="btn pri" onClick={() => openDialog('product', kind === 'goods' ? { goods: true } : {})}>Mahsulot qo‘shish</button>} />}
       {[...groups.entries()].map(([g, ps]) => (
         <section key={g} class="stack" style="gap:6px">
           <div class="sec-h"><h2>{g}</h2><span class="small muted">{ps.length} xil</span></div>

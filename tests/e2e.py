@@ -133,10 +133,15 @@ def run(viewport, tag):
         for _ in range(10): page.locator('button', has_text=re.compile(r'^26')).first.click()
         fill_num(page, 'Diametr', '30'); page.locator('.stepper').first.locator('button[aria-label="Ko‘paytirish"]').click(); page.get_by_role('button', name='Qo‘shish', exact=True).click()
         fill_num(page, '1 m³ narxi', '128')
+        # yog‘och turi ro‘yxatda yo‘q: qo‘lda yoziladi
+        page.locator('.seg button', has_text='+ Qo‘lda yozish').click()
+        page.get_by_role('button', name='Yukni qabul qilish').click()
+        toast_has(page, 'Yog‘och turi nomini yozing')
+        field(page, 'Yog‘och turi nomi').fill('Listvennitsa')
         page.get_by_role('button', name='Yukni qabul qilish').click()
         expect(page.get_by_text('Takroriy yuk?')).to_be_visible()
         page.get_by_role('button', name='Bekor qilish').last.click()
-        step(f'{tag}: takroriy yuk ushlandi')
+        step(f'{tag}: takroriy yuk ushlandi; yog‘och turi qo‘lda yozildi (bo‘sh bo‘lsa saqlanmaydi)')
 
         # 5b. O‘lcham bo‘yicha (standart usul): 6 m × 20 × 15 sm × 40 = 7,2 m³; + 4 m × 15 × 15 sm × 10 = 0,9 m³
         page.goto(URL + '#/settings'); page.goto(URL + '#/loads/new')
@@ -403,8 +408,11 @@ def run(viewport, tag):
 
         # 18b. Qurilish mollari: tovar (qop), kirim, sotuv, kam qoldi, admin panel, savdo tahlili
         page.goto(URL + '#/products')
-        page.get_by_role('button', name='Tovar', exact=True).click()
+        expect(page.get_by_role('button', name='Tovar', exact=True)).to_have_count(0)   # bitta "Mahsulot" tugmasi, turi oynada tanlanadi
+        page.get_by_role('button', name='Mahsulot', exact=True).click()
+        page.locator('.sheet .seg button', has_text='Qurilish mollari (tovar)').click()
         expect(page.locator('.sheet .sheet-h', has_text='Yangi tovar')).to_be_visible()
+        expect(page.locator('.sheet label.field', has_text='Kategoriya').locator('button.inp')).to_have_text(re.compile('Qurilish'))   # kategoriya ham almashdi
         field(page, 'Nomi').fill('Sement M400')
         field(page, 'O‘lchov birligi').select_option('qop')
         fill_num(page, 'Sotuv narxi', '65 000'); fill_num(page, 'Kirim narxi', '55 000')
@@ -633,7 +641,9 @@ def run_touch():
         for d in '12341234': page.locator('.keypad button', has_text=re.compile('^' + d + '$')).tap()
         expect(page.locator('.top')).to_be_visible(timeout=10000)
         page.goto(URL + '#/products')
-        page.get_by_role('button', name='Tovar', exact=True).first.tap()
+        page.locator('.seg button', has_text='Qurilish mollari').first.tap()   # filtr: tovarlar
+        page.get_by_role('button', name='Mahsulot', exact=True).first.tap()
+        expect(page.locator('.sheet .sheet-h', has_text='Yangi tovar')).to_be_visible()   # filtrga qarab tovar oldindan tanlandi
         pk = page.locator('.sheet label.field', has_text='Kategoriya')
         pk.locator('button.inp').tap()
         pk.locator('button.li', has_text='Asboblar').tap()
@@ -675,7 +685,8 @@ def run_reset():
         expect(banner).to_contain_text('SINOV REJIMI', timeout=10000)
         # sinov ma’lumotlari: tovar va harajat
         page.goto(URL + '#/products')
-        page.get_by_role('button', name='Tovar', exact=True).first.click()
+        page.get_by_role('button', name='Mahsulot', exact=True).first.click()
+        page.locator('.sheet .seg button', has_text='Qurilish mollari (tovar)').click()
         field(page, 'Nomi').fill('Mix 100')
         fill_num(page, 'Sotuv narxi', '20 000')
         page.get_by_role('button', name='Saqlash').click()
