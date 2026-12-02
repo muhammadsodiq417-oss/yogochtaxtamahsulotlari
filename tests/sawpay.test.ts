@@ -142,3 +142,19 @@ describe('ovozli o‘qish matni', () => {
     expect(toCyrillic('ellik yetti so‘m')).toBe('эллик етти сум');
   });
 });
+
+describe('Ishbay: arralangan yog‘och donasi uchun (log_dona)', () => {
+  it('faqat yakunlangan partiyalar, ishchilar soniga teng bo‘linadi; tayyor mahsulot donasi bilan farqi', () => {
+    const db = fixture();
+    const day = { from: DAY0, to: DAY0 + 86_400_000 - 1 };
+    // Partiya 1 (10 dona, 2 kishi) yakunlangan → har biriga 5 dona; partiya 2 (2 dona) hali arrada — hisobga kirmaydi
+    const logs = payroll(db, { ...db.employees[0], basis: 'log_dona', rate: 150 } as any, day.from, day.to);
+    expect(logs.units).toBe(5);
+    expect(logs.base).toBe(750);
+    expect(logs.unitLabel).toMatch(/^dona/);
+    // Tayyor mahsulot donasi: (40 + 30 + 10) / 2 = 40 dona × 150 = 6 000 (+ partiya 2 dan kiritilgani bo‘lsa)
+    const outs = payroll(db, { ...db.employees[1], basis: 'dona', rate: 150 } as any, day.from, day.to);
+    expect(outs.units).toBe(40);
+    expect(outs.base).toBe(6000);
+  });
+});

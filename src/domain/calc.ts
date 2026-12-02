@@ -419,9 +419,11 @@ export function payroll(db: DB, emp: Employee, from: number, to: number): PayCal
       base = lines.reduce((a, l) => a + l.sum, 0);
       units = lines.reduce((a, l) => a + l.dona, 0);
       unitLabel = 'dona';
-    } else if (basis === 'm3_log') {
-      for (const b of live(db.batches)) if (b.status === 'done' && b.doneAt && b.doneAt >= from && b.doneAt <= to && b.workers.includes(emp.id)) units += Math.round(b.vol / b.workers.length);
-      base = priceByVol(emp.rate, units); unitLabel = `m³ ${raw()}`;
+    } else if (basis === 'm3_log' || basis === 'log_dona') {
+      // Arralangan (yakunlangan partiya) yog‘och: m³ yoki dona, partiyadagi ishchilar soniga teng bo‘linadi
+      for (const b of live(db.batches)) if (b.status === 'done' && b.doneAt && b.doneAt >= from && b.doneAt <= to && b.workers.includes(emp.id)) units += basis === 'log_dona' ? b.count / (b.workers.length || 1) : Math.round(b.vol / b.workers.length);
+      if (basis === 'log_dona') { base = Math.round(emp.rate * units); unitLabel = `dona ${raw()}`; }
+      else { base = priceByVol(emp.rate, units); unitLabel = `m³ ${raw()}`; }
     } else {
       for (const o of live(db.outputs)) if (o.at >= from && o.at <= to && o.workers.includes(emp.id)) units += basis === 'dona' ? o.dona / o.workers.length : Math.round(o.vol / o.workers.length);
       if (basis === 'dona') { base = Math.round(emp.rate * units); unitLabel = 'dona'; }

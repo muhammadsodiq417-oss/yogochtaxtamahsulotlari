@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { Icon } from './icons';
+import { haptic } from '../lib/haptic';
 import { curScale, fmtInt, fmtScaled, parseDec, type Cur } from '../lib/num';
 import { RANGE_LABELS, rangeOf, toDateInput, fromDateInput, type Range, type RangeKey, DAY } from '../lib/dates';
 
@@ -10,6 +11,7 @@ const toasts = signal<{ id: number; text: string; bad?: boolean }[]>([]);
 let tid = 0;
 export function toast(text: string, bad = false) {
   const id = ++tid;
+  if (bad) haptic('warn');   // xato — ikki marta titraydi
   toasts.value = [...toasts.value.slice(-1), { id, text, bad }];
   setTimeout(() => { toasts.value = toasts.value.filter((t) => t.id !== id); }, bad ? 5200 : 2800);
 }
@@ -179,8 +181,10 @@ export function Empty({ title, text, action }: { title: string; text?: string; a
 
 /** Sonning animatsiyali o‘zgarishi */
 export function Count({ value, format }: { value: number; format: (v: number) => string }) {
-  const [shown, setShown] = useState(value);
-  const from = useRef(value);
+  // Birinchi ochilishda 0 dan sanab chiqadi (harakat o‘chirilgan bo‘lsa darhol)
+  const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const [shown, setShown] = useState(still ? value : 0);
+  const from = useRef(still ? value : 0);
   useEffect(() => {
     const reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     const a = from.current, b = value;
@@ -237,3 +241,19 @@ export function SearchBox({ value, onInput, placeholder = 'Qidirish' }: { value:
 }
 
 export const Kv = ({ k, v, cls }: { k: ComponentChildren; v: ComponentChildren; cls?: string }) => <div class="kv"><span class="muted">{k}</span><span class={cls}>{v}</span></div>;
+
+/** Yig‘iladigan bo‘lim: sarlavha va qisqa xulosa ko‘rinadi, ichi bosilganda ochiladi. Ochiq/yopiqligi shu qurilmada eslab qolinadi. */
+export function Fold({ id, title, summary, open: open0 = false, bare, children }: { id: string; title: ComponentChildren; summary?: ComponentChildren; open?: boolean; bare?: boolean; children: ComponentChildren }) {
+  const key = 'fold:' + id;
+  const [open, setOpen] = useState<boolean>(() => { try { const v = localStorage.getItem(key); return v === null ? open0 : v === '1'; } catch { return open0; } });
+  const toggle = () => { const v = !open; setOpen(v); try { localStorage.setItem(key, v ? '1' : '0'); } catch { /* xotira yo‘q bo‘lsa ham ishlaydi */ } };
+  return (
+    <section class={'fold' + (open ? ' open' : '') + (bare ? ' bare' : '')} data-fold={id}>
+      <button type="button" class="fold-h" aria-expanded={open} onClick={toggle}>
+        <span class="fold-t"><b>{title}</b>{summary ? <span class="small">{summary}</span> : null}</span>
+        <Icon name="chevR" size={18} />
+      </button>
+      {open && <div class="fold-b">{children}</div>}
+    </section>
+  );
+}

@@ -44,7 +44,9 @@ function AppAccess({ empId, name, position }: { empId: string; name: string; pos
   );
 }
 
-const units = (u: number, label: string) => label.startsWith('m³') ? fmtVol(u) : label === 'dona' ? `${Math.round(u)} dona` : `${fmtScaled(Math.round(u * 10), 1, 1, true)} kun`;
+const units = (u: number, label: string) => label.startsWith('m³') ? fmtVol(u) : label.startsWith('dona') ? `${fmtScaled(Math.round(u * 10), 1, 1, true)} dona` : `${fmtScaled(Math.round(u * 10), 1, 1, true)} kun`;
+/** Stavka nima uchun: "/ 1 dona yog‘och" va h.k. */
+const rateUnit = (e: { pay: string; basis?: string }) => e.pay === 'kunbay' ? ' / kun' : e.pay === 'oylik' ? ' / oy' : e.basis === 'dona' ? ' / 1 dona mahsulot' : e.basis === 'log_dona' ? ' / 1 dona yog‘och' : e.basis === 'm3_out' ? ' / 1 m³ mahsulot' : ' / 1 m³ yog‘och';
 
 export function StaffPage() {
   const id = route.value.parts[1];
@@ -86,10 +88,17 @@ function EmpView({ id }: { id: string }) {
   const work = e.pay === 'ishbay' ? live(db.value.batches).filter((b) => b.workers.includes(id) && b.status === 'done' && (b.doneAt || 0) >= range.from && (b.doneAt || 0) <= range.to).reverse() : [];
   const [shownW, moreW] = useMore(work, 20);
   const boss = isBoss(r);
+  // Hisob qanday chiqdi: mahsulotga bog‘liq asosda mahsulot kiritilmay yopilgan partiyalar haq bermaydi — ogohlantiriladi
+  const outBased = e.pay === 'ishbay' && (e.basis === 'dona' || e.basis === 'm3_out' || e.basis === 'product');
+  const outsOf = new Set(live(db.value.outputs).map((o) => o.batchId));
+  const emptyB = outBased ? work.filter((b) => !outsOf.has(b.id)) : [];
+  const byProd = new Map<string, number>();
+  if (e.pay === 'ishbay' && (e.basis === 'dona' || e.basis === 'm3_out')) for (const o of live(db.value.outputs)) if (o.at >= range.from && o.at <= range.to && o.workers.includes(id)) byProd.set(o.productId, (byProd.get(o.productId) || 0) + o.dona / (o.workers.length || 1));
+  const formula = e.pay === 'ishbay' && e.basis !== 'product' ? `${units(p.units, p.unitLabel)}${e.basis === 'log_dona' ? ' yog‘och' : e.basis === 'dona' ? ' mahsulot' : ''} × ${fmtUZS(e.rate)} = ${fmtUZS(p.base)}` : e.pay === 'kunbay' ? `${units(p.units, 'kun')} × ${fmtUZS(e.rate)} = ${fmtUZS(p.base)}` : '';
   const voidPay = async (pid: string) => { const reason = await ask({ title: 'Bekor qilish', input: 'Sababi', ok: 'Bekor qilish', danger: true }); if (!reason) return; await voidDoc('salaryPays', pid, reason); await logEvent('bekor', `Ish haqi amali bekor qilindi: ${reason}`); toast('Bekor qilindi'); };
   const deactivate = async () => { if (!(await ask({ title: 'Ishdan bo‘shatish', text: `${e.name} ro‘yxatdan chiqadi, tarix saqlanadi.`, ok: 'Tasdiqlash', danger: true }))) return; await update('employees', id, { active: false }); back('staff'); };
   return (
-    <Shell title={e.name} sub={`${e.position || ''}, ${PAY_TXT[e.pay]}: ${e.pay === 'ishbay' && e.basis === 'product' ? 'mahsulot turiga qarab' : fmtUZS(e.rate) + (e.pay === 'ishbay' ? (e.basis === 'dona' ? ' / dona' : ' / m³') : e.pay === 'kunbay' ? ' / kun' : ' / oy')}`} actions={<button class="icon-btn" aria-label="Orqaga" onClick={() => back('staff')}><Icon name="chevL" /></button>}>
+    <Shell title={e.name} sub={`${e.position || ''}, ${PAY_TXT[e.pay]}: ${e.pay === 'ishbay' && e.basis === 'product' ? 'mahsulot turiga qarab' : fmtUZS(e.rate) + rateUnit(e)}`} actions={<button class="icon-btn" aria-label="Orqaga" onClick={() => back('staff')}><Icon name="chevL" /></button>}>
       <RangePick value={range} onChange={setRange} />
       <div class="figs">
         <div class="fig"><span class="l">Ish</span><span class="b">{units(p.units, p.unitLabel)}</span><span class="n">{p.unitLabel}</span></div>
@@ -97,6 +106,13 @@ function EmpView({ id }: { id: string }) {
         <div class="fig"><span class="l">Berildi</span><span class="b">{fmtUZS(p.paid)}</span></div>
         <div class="fig"><span class="l">Qoldi</span><span class={'b' + (p.balance > 0 ? ' debt' : '')}>{fmtUZS(p.balance)}</span></div>
       </div>
+      {(formula || emptyB.length > 0) && (
+        <section class="panel tint stack pay-calc" style="gap:6px" aria-label="Ish haqi hisobi">
+          {formula && <div><span class="muted small">Hisob:</span> <b>{formula}</b>{p.bonus || p.fine ? <span class="small"> + bonus {fmtUZS(p.bonus)} − jarima {fmtUZS(p.fine)}</span> : null}</div>}
+          {byProd.size > 0 && <div class="small">{[...byProd.entries()].map(([pid, n]) => `${maps.value.products.get(pid)?.name || '—'}: ${fmtScaled(Math.round(n * 10), 1, 1, true)} dona`).join(' · ')}</div>}
+          {emptyB.length > 0 && <div class="alert warn">{emptyB.length} ta partiyadan ({fmtInt(emptyB.reduce((a, b) => a + b.count, 0))} dona yog‘och) mahsulot kiritilmagan, shuning uchun ular uchun haq hisoblanmadi. Arra sexi → Yakunlangan partiyalar → “Qayta ochish” va chiqqan mahsulotni kiriting.{boss ? ' Agar haq arralangan yog‘och uchun bo‘lsa: Tahrirlash → “Arralangan yog‘och, dona”.' : ''}</div>}
+        </section>
+      )}
       <div class="row">
         {can(r, 'salaryPays') && <button class="btn pri" onClick={() => openDialog('salaryPay', { empId: id })}><Icon name="cash" size={18} />Avans, ish haqi, bonus</button>}
         {boss && <button class="btn" onClick={() => openDialog('employee', { id })}><Icon name="edit" size={18} />Tahrirlash</button>}
@@ -117,7 +133,7 @@ function EmpView({ id }: { id: string }) {
           {p.missing && p.missing.length > 0 && <div class="alert warn">Arrachi haqi belgilanmagan mahsulotlar: {p.missing.map((id) => maps.value.products.get(id)?.name).join(', ')}. Ular uchun haq hisoblanmadi.</div>}
         </section>}
         {e.pay === 'ishbay' && <section class="stack" style="gap:6px"><h2 style="font-size:17px">Arralangan partiyalar</h2>
-          {shownW.length ? shownW.map((b) => <div key={b.id} class="kv"><span>{fmtDateTime(b.doneAt || b.at)}, {b.workers.length} kishi</span><span>{fmtVol(Math.round(b.vol / b.workers.length))}</span></div>) : <Empty title="Bu davrda ish yo‘q" />}
+          {shownW.length ? shownW.map((b) => <div key={b.id} class="kv"><span>{fmtDateTime(b.doneAt || b.at)}, {b.workers.length} kishi{!outsOf.has(b.id) ? <b class="debt"> · mahsulot yo‘q</b> : null}</span><span>{fmtInt(b.count)} dona, {fmtVol(Math.round(b.vol / b.workers.length))}</span></div>) : <Empty title="Bu davrda ish yo‘q" />}
           {moreW}
         </section>}
       </div>

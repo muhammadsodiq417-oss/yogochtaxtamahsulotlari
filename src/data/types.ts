@@ -76,7 +76,7 @@ export interface Client extends Base { name: string; phone?: string; address?: s
 
 export type PayType = 'kunbay' | 'ishbay' | 'oylik';
 /** product — har mahsulotning o‘z arrachi haqi bo‘yicha (Mahsulot → Arrachi haqi) */
-export type PieceBasis = 'product' | 'm3_log' | 'm3_out' | 'dona';
+export type PieceBasis = 'product' | 'm3_log' | 'm3_out' | 'dona' | 'log_dona';   // log_dona — arralangan yog‘och soni (dona)
 export interface Employee extends Base {
   name: string; phone?: string; position?: string;
   pay: PayType;

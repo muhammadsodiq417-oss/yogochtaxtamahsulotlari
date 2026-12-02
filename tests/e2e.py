@@ -29,6 +29,26 @@ def pin(page, digits):
 def toast_has(page, text):
     expect(page.locator('.toast', has_text=text).last).to_be_visible(timeout=5000)
 
+def unfold(page, fid):
+    """Yig‘iladigan bo‘limni ochish (holati qurilmada eslab qolinadi)"""
+    f = page.locator(f'section[data-fold="{fid}"]')
+    f.wait_for()
+    if 'open' not in (f.get_attribute('class') or ''):
+        f.locator('.fold-h').first.click()
+    expect(f.locator('.fold-b').first).to_be_visible()
+
+FITS_JS = """() => { const W = document.documentElement.clientWidth; const bad = [];
+  for (const el of document.querySelectorAll('.main *')) {
+    if (el.closest('.tbl-wrap, .hero, .sheet, .scrim')) continue;
+    const r = el.getBoundingClientRect(); if (!r.width) continue;
+    if (r.right > W + 1 || r.left < -1) bad.push(el.tagName.toLowerCase() + '.' + String(el.className || '').split(' ').join('.') + ' ' + Math.round(r.left) + '..' + Math.round(r.right) + ' «' + (el.textContent || '').trim().slice(0, 40) + '»');
+  }
+  for (const el of document.querySelectorAll('.fig .b, .figrow .b')) if (el.scrollWidth > el.clientWidth + 1) bad.push('matn sig‘madi: ' + el.textContent);
+  return bad.slice(0, 6); }"""
+def assert_fits(page, where):
+    bad = page.evaluate(FITS_JS)
+    assert not bad, f'{where}: ekrandan chiqib ketgan: {bad}'
+
 def sheet_closed(page):
     expect(page.locator('.sheet')).to_have_count(0, timeout=5000)
 
@@ -180,6 +200,7 @@ def run(viewport, tag):
         page.get_by_role('button', name='Kiritish', exact=True).click()
         toast_has(page, 'Ish haqi: 150 000')
         expect(page.get_by_text(re.compile('Yakunlangan partiyalar'))).to_be_visible()
+        unfold(page, 'saw-done')
         expect(page.get_by_text(re.compile(r'1 dona yog‘ochdan: 10 dona Taxta'))).to_be_visible()
         step(f'{tag}: tayyor mahsulot 100 dona, partiya yakunlandi')
         # ortiqcha chiqim bloklanishi
@@ -253,6 +274,8 @@ def run(viewport, tag):
         page.get_by_role('button', name='Kiritish', exact=True).click()
         toast_has(page, 'Kiritildi: Brus'); sheet_closed(page)
         expect(card.locator('.chip.ok', has_text='Bajarildi')).to_be_visible()
+        expect(page.locator('section[data-fold="saw-flow"] .fold-h')).to_contain_text('kirdi')   # yopiq holatda ham xulosa
+        unfold(page, 'saw-flow')
         expect(page.locator('.flow-in').get_by_text(re.compile(r'6\s*m,\s*30\s*sm'))).to_be_visible()
         expect(page.locator('.flow-out td', has_text='Brus 100×100×6000')).to_be_visible()
         shot(page, f'{tag}-05d-saw-orders')
@@ -471,6 +494,8 @@ def run(viewport, tag):
         expect(page.locator('.alert', has_text='Sement M400: 4 qop')).to_be_visible()
         page.goto(URL + '#/home')
         expect(page.locator('.top b', has_text='Bosh panel')).to_be_visible()
+        expect(page.locator('section[data-fold="home-control"] .fold-h')).to_contain_text('sof foyda')   # yopiq holatda ham asosiysi ko‘rinadi
+        unfold(page, 'home-control')
         expect(page.locator('button.alert', has_text='Kam qolgan: Sement M400 (4 qop)')).to_be_visible()
         assert page.locator('nav a, nav button', has_text='Admin panel').count() == 0
         shot(page, f'{tag}-10c-home-control')
@@ -558,6 +583,7 @@ def run(viewport, tag):
         fill_num(page, 'Narx, 1 qop', '60 000')
         expect(page.get_by_text('Sement M400: bu narxda sotib bo‘lmaydi, tannarxdan past')).to_have_count(0)
         expect(page.get_by_text(re.compile('narxni faqat tushirish mumkin \\('))).to_have_count(0)
+        unfold(page, 'sale-more')
         field(page, 'Chegirma').fill('10 000')   # telefonda jami paneli ustida turadi: bosmasdan yoziladi
         expect(page.get_by_text(re.compile('Chegirma bilan tannarxdan past'))).to_be_visible()
         field(page, 'Chegirma').fill('0')
@@ -733,6 +759,7 @@ def run_reset():
         step('partiyalar: tannarxi har xil — alohida turadi, eskisiga narx belgilandi, sotuvda alohida qator, partiya qoldig‘i tekshiriladi')
         # arra: standart bo‘yicha bir qadamda
         page.goto(URL + '#/saw')
+        unfold(page, 'saw-std')
         expect(page.get_by_role('heading', name='Bitta yog‘ochdan nima chiqadi')).to_be_visible()
         expect(page.locator('article', has_text='15×15 sm, 6 m → 4 Taxta + 1 Brus')).to_contain_text('Arrachi haqi: 9')
         page.get_by_role('button', name='Arraladim').first.click()
@@ -833,8 +860,8 @@ def run_scenario():
             fill_num(page, 'Arrachi haqi', pay)
             page.get_by_role('button', name='Saqlash').click()
             toast_has(page, 'Mahsulot saqlandi'); sheet_closed(page)
-        wood('Boshqa', 'Strapila 50×150', '50', '150', '180 000', '3 000')
-        wood('Reyka', 'Reka 25×50', '25', '50', '30 000', '1 000')
+        wood('Boshqa', 'Strapila 50×150', '50', '150', '360 000', '3 000')
+        wood('Reyka', 'Reka 25×50', '25', '50', '60 000', '1 000')
         page.get_by_role('button', name='Mahsulot', exact=True).first.click()
         page.locator('.sheet .seg button', has_text='Qurilish mollari (tovar)').click()
         field(page, 'Nomi').fill('Forevr'); fill_num(page, 'Sotuv narxi', '36 000')
@@ -862,6 +889,8 @@ def run_scenario():
 
         # 4. Kesish standarti: 1 dona yog‘och → 2 strapila + 4 reka
         page.goto(URL + '#/saw')
+        expect(page.locator('section[data-fold="saw-std"] .fold-h')).to_have_attribute('aria-expanded', 'false')   # odatda yopiq
+        unfold(page, 'saw-std')
         page.get_by_role('button', name='Standart', exact=True).click()
         ysel = page.locator('.sheet label.field', has_text='Qabul qilingan yukdan').locator('select')
         expect(ysel.locator('option', has_text='20×20')).to_have_count(1)
@@ -944,12 +973,21 @@ def run_scenario():
         # 8. Arrachi haqi: 20 × 3 000 + 38 × 1 000 = 98 000
         page.goto(URL + '#/staff')
         expect(page.locator('tr', has_text='Oybek')).to_contain_text(re.compile(r'98\s000'))
-        # 9. Sotuv: 5 strapila × 180 000 = 900 000, naqd
+        # 9. Sotuv: tugagan mahsulot tanlanmaydi; tannarxdan past (egasi ham) sotib bo‘lmaydi; 5 strapila × 360 000 = 1 800 000
         page.goto(URL + '#/sales/new')
+        expect(page.locator('.cat-tile', has_text='Forevr')).to_be_disabled()               # omborda yo‘q
+        expect(page.locator('.cat-tile', has_text='Brus 100×100')).to_be_disabled()
         page.locator('.cat-tile', has_text='Strapila 50×150').click()
+        expect(page.locator('.cat-tile.on .tick')).to_be_visible()
+        expect(page.locator('label.field', has_text='Miqdor').locator('input').first).to_have_value('1')   # 1 dan boshlanadi
         fill_num(page, 'Miqdor', '5')
+        fill_num(page, 'Narx, 1 dona', '100 000')
+        expect(page.get_by_text(re.compile(r'Strapila 50×150: tannarxdan past sotib bo‘lmaydi'))).to_be_visible()
+        expect(page.locator('.sale-line .debt', has_text='Tannarxi:')).to_be_visible()      # egasiga tannarx ko‘rsatiladi
+        fill_num(page, 'Narx, 1 dona', '360 000')
+        expect(page.get_by_text(re.compile(r'tannarxdan past sotib bo‘lmaydi'))).to_have_count(0)
         page.get_by_role('button', name='To‘liq naqd').click()
-        expect(page.locator('.big', has_text=re.compile(r'900\s000'))).to_be_visible()
+        expect(page.locator('.big', has_text=re.compile(r'1\s800\s000'))).to_be_visible()
         page.get_by_role('button', name='Sotuvni yakunlash').click()
         toast_has(page, 'Sotuv saqlandi')
         # 10. Ombor: strapila 15, reka 38; yuk qoldig‘i 20 dona (9,6 m³)
@@ -964,7 +1002,7 @@ def run_scenario():
         expect(page.locator('.sheet .order-calc')).to_contain_text('20 dona × 0,4800 m³ = 9,600 m³')
         page.locator('.sheet').get_by_role('button', name='Bekor qilish').click(); sheet_closed(page)
         shot(page, 'ssenariy-03-saw')
-        step('ssenariy: arrachi haqi 98 000; sotuv 5 strapila = 900 000; ombor strapila 15, reka 38; yukda 20 dona (9,6 m³) qoldi')
+        step('ssenariy: arrachi haqi 98 000; tugagan mahsulot tanlanmaydi, tannarxdan past sotilmaydi; sotuv 5 strapila = 1 800 000; ombor strapila 15, reka 38; yukda 20 dona (9,6 m³) qoldi')
 
         # 11. Buyruqsiz arraga berish: mos standart o‘zi tanlanadi; yangi standart shu oynadan
         page.get_by_role('button', name='Yog‘ochni arraga berish').click()
@@ -1001,6 +1039,50 @@ def run_scenario():
         page.get_by_role('button', name='Kiritish', exact=True).click(); toast_has(page, 'Kiritildi'); sheet_closed(page)
         expect(page.locator('.std-expect')).to_contain_text('Strapila 6 / 6')
         step('ssenariy: standart yukdagi o‘lchamdan tanlandi; arraga berishda mos standart o‘zi (✓), yangi standart shu oynadan (bekor/saqlash), kutilgan 6 dona o‘zi qo‘yildi')
+
+        # 12. Mahsulotsiz yopilgan partiya: arra sexida va hodimda ogohlantiriladi; yog‘och donasi asosi; qayta ochish
+        page.get_by_role('button', name='Yog‘ochni arraga berish').click()
+        page.locator('.sheet .row', has_text='qoldi 18 ta').locator('button[aria-label="Ko‘paytirish"]').click()
+        page.locator('.sheet button.chip', has_text='Oybek').click()
+        page.get_by_role('button', name='Arraga berish', exact=True).click(); toast_has(page, 'Arraga berildi: 1 dona'); sheet_closed(page)
+        page.locator('.panel .stack', has_text=re.compile(r':\s1\sdona,')).get_by_role('button', name='Partiya tugadi').click()
+        page.locator('.sheet').get_by_role('button', name='Yakunlash').click(); sheet_closed(page)
+        expect(page.locator('section[data-fold="saw-done"] .fold-h')).to_contain_text('1 tasidan mahsulot kiritilmagan')
+        page.goto(URL + '#/staff')
+        page.locator('td', has_text='Oybek').first.click()
+        calc = page.locator('section.pay-calc')
+        expect(calc.locator('.alert')).to_contain_text('1 ta partiyadan (1 dona yog‘och) mahsulot kiritilmagan')
+        page.get_by_role('button', name='Tahrirlash').click()
+        page.locator('.sheet .seg button', has_text='Arralangan yog‘och, dona').click()
+        fill_num(page, '1 dona arralangan', '150')
+        page.get_by_role('button', name='Saqlash').click(); toast_has(page, 'Hodim saqlandi'); sheet_closed(page)
+        expect(page.locator('.top')).to_contain_text('150 so‘m / 1 dona yog‘och')
+        expect(calc).to_contain_text('Hisob: 11 dona yog‘och × 150 so‘m = 1 650 so‘m')      # 10 (buyruq) + 1; 2 donalik partiya hali arrada
+        assert_fits(page, 'hodim')
+        shot(page, 'ssenariy-05-pay')
+        page.goto(URL + '#/saw')
+        unfold(page, 'saw-done')
+        page.locator('section[data-fold="saw-done"] .li.warn-li').get_by_role('button', name='Qayta ochish').click()
+        page.locator('.sheet').get_by_role('button', name='Qayta ochish').click()
+        toast_has(page, 'Partiya qayta ochildi')
+        expect(page.locator('section[data-fold="saw-done"] .fold-h')).not_to_contain_text('mahsulot kiritilmagan')
+        step('ssenariy: mahsulotsiz yopilgan partiya belgilandi; hodimda hisob va ogohlantirish; “arralangan yog‘och, dona” asosi 11 × 150 = 1 650; partiya qayta ochildi')
+
+        # 13. Telefonda ixcham: ikkinchi darajali bo‘limlar yopiq, hech narsa ekrandan chiqmaydi (390 va 320 px)
+        page.goto(URL + '#/home'); time.sleep(0.4)
+        for fid in ['home-daily', 'home-control', 'home-journal', 'home-hours']:
+            expect(page.locator(f'section[data-fold="{fid}"] .fold-h')).to_have_attribute('aria-expanded', 'false')
+        expect(page.locator('.test-banner .grow')).to_be_hidden()
+        for w in [390, 320]:
+            page.set_viewport_size({'width': w, 'height': 760})
+            for path in ['home', 'saw', 'sales/new', 'loads/new', 'stock', 'products', 'staff', 'settings']:
+                page.goto(URL + '#/' + path); time.sleep(0.5)
+                assert_fits(page, f'{path} ({w} px)')
+        shot(page, 'ssenariy-06-320')
+        page.set_viewport_size({'width': 390, 'height': 844})
+        page.goto(URL + '#/home'); time.sleep(0.5)
+        shot(page, 'ssenariy-07-home')
+        step('ssenariy: telefonda bo‘limlar yopiq (bosilsa ochiladi), 390 va 320 px da hech narsa ekrandan chiqmaydi')
         b.close()
 
 for vp, tag in [] if os.environ.get('ONLY') else [({'width': 390, 'height': 844}, 'mob'), ({'width': 1440, 'height': 900}, 'desk')]:

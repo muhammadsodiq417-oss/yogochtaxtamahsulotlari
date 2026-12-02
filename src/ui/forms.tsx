@@ -750,13 +750,13 @@ function EmployeeForm({ id }: { id?: string }) {
     if (id) await update('employees', id, data); else await put('employees', data);
     toast('Hodim saqlandi'); closeDialog();
   });
-  const rateLabel = pay === 'kunbay' ? '1 kunlik haqi' : pay === 'oylik' ? 'Oylik maosh' : basis === 'dona' ? '1 dona uchun' : '1 m³ uchun';
+  const rateLabel = pay === 'kunbay' ? '1 kunlik haqi' : pay === 'oylik' ? 'Oylik maosh' : basis === 'dona' ? '1 dona tayyor mahsulot uchun' : basis === 'log_dona' ? `1 dona arralangan ${raw()} uchun` : basis === 'm3_out' ? '1 m³ tayyor mahsulot uchun' : `1 m³ arralangan ${raw()} uchun`;
   return (
     <Sheet title={id ? 'Hodimni tahrirlash' : 'Yangi hodim'} onClose={closeDialog} footer={<Foot onSave={save} busy={busy} disabled={!!err} />}>
       <Field label="Ismi"><input class="inp" value={name} autoFocus onInput={(e) => setName((e.target as HTMLInputElement).value)} /></Field>
       <div class="grid2"><Field label="Telefon"><input class="inp" type="tel" value={phone} onInput={(e) => setPhone((e.target as HTMLInputElement).value)} /></Field><Field label="Lavozimi"><Select value={position} onChange={setPosition} options={['Arrachi', 'Yordamchi', 'Omborchi', 'Sotuvchi', 'Haydovchi', 'Qorovul', 'Boshqa'].map((x) => [x, x])} /></Field></div>
       <Field label="Ish haqi turi"><Seg value={pay} onChange={setPay} options={[['kunbay', 'Kunbay'], ['ishbay', 'Ishbay'], ['oylik', 'Oylik']]} /></Field>
-      {pay === 'ishbay' && <Field label="Nima uchun to‘lanadi"><Seg value={basis} onChange={setBasis} options={[['product', 'Mahsulot turiga qarab'], ['m3_log', `Arralangan ${raw()} m³`], ['m3_out', 'Tayyor mahsulot m³'], ['dona', 'Tayyor mahsulot dona']]} /></Field>}
+      {pay === 'ishbay' && <Field label="Nima uchun to‘lanadi" hint={basis === 'log_dona' ? `Har arralangan ${raw()} uchun (partiya yopilganda hisoblanadi)` : basis === 'dona' ? 'Har chiqqan mahsulot (taxta, reka…) uchun' : basis === 'product' ? 'Har mahsulotning o‘z narxi bilan' : undefined}><Seg value={basis} onChange={setBasis} options={[['product', 'Mahsulot turiga qarab'], ['log_dona', `Arralangan ${raw()}, dona`], ['dona', 'Tayyor mahsulot, dona'], ['m3_log', `Arralangan ${raw()}, m³`], ['m3_out', 'Tayyor mahsulot, m³']]} /></Field>}
       {byProduct ? <div class="alert info">Har mahsulotning arrachi haqi mahsulotning o‘zida yoziladi (Mahsulotlar bo‘limi). Arrachi tayyor mahsulot kiritishi bilan ish haqi o‘zi hisoblanadi.</div>
         : <Field label={rateLabel}><MoneyInput value={rateV} onValue={setRate} cur="UZS" /></Field>}
     </Sheet>

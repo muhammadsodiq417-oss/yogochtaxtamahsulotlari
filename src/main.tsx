@@ -9,6 +9,7 @@ import '@fontsource/big-shoulders-display/latin-ext-800';
 import '@fontsource/big-shoulders-stencil-display/latin-800';
 import './styles.css';
 import { render } from 'preact';
+import { installHaptics } from './lib/haptic';
 import { useEffect } from 'preact/hooks';
 import { phase, boot, watchIdle, role } from './data/auth';
 import { canPage, isBoss, type Page } from './data/perm';
@@ -96,6 +97,7 @@ function App() {
   return <>{view}{ph === 'app' && <DialogHost />}<AskHost /><Toasts /></>;
 }
 
+installHaptics();
 render(<App />, document.getElementById('app')!);
 void boot();
 watchIdle();

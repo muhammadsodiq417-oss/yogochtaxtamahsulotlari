@@ -163,7 +163,7 @@ function SupplyNew() {
   const boss = isBoss(r);
   return (
     <Shell title="Tovar kirimi" sub="Ta’minotchidan kelgan mahsulot" actions={<button class="icon-btn" aria-label="Yopish" onClick={() => back('supply')}><Icon name="close" /></button>}>
-      <div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+      <div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))">
         <section class="stack">
           <Field label="Ta’minotchi" hint={supplierId ? 'To‘lanmagan qismi unga qarz bo‘lib yoziladi' : 'Tanlanmasa: to‘liq to‘langan kirim'}><Picker value={supplierId} onChange={(v) => { setSupplierId(v); setPaid(null); }} items={suppliers.map((x) => ({ id: x.id, name: x.name, sub: x.phone }))} placeholder="Nomini yozing" addLabel="Yangi ta’minotchi" onAdd={async (name) => { const d = await put('suppliers', { name, active: true }); setSupplierId(d.id); }} /></Field>
           <Field label="Valyuta"><Seg value={cur} onChange={(c) => { setCur(c); setLines((ls) => ls.map((l) => ({ ...l, price: defCost(l.productId, c) }))); setPaid(null); }} options={[['UZS', 'so‘m'], ['USD', '$']]} /></Field>

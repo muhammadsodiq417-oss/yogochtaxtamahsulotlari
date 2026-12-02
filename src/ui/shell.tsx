@@ -67,7 +67,7 @@ function syncInfo() {
 /** Server holati (Sozlamalarda ko‘rsatiladi) */
 export function SyncStatus() {
   const i = syncInfo();
-  return <span class="row nowrap" style="gap:6px" title={i.err || i.text}><span class="sync-dot" style={`background:${i.color}`} />{i.text}</span>;
+  return <span class="sync-status" title={i.err || i.text}><span class="sync-dot" style={`background:${i.color}`} /><span>{i.text}</span></span>;
 }
 
 /** Dollar kursi (Sozlamalarda ko‘rsatiladi) */

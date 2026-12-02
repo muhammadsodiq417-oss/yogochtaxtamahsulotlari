@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { Shell } from '../ui/shell';
 import { Wall, HourBars } from '../ui/wall';
-import { Count, Seg, Empty } from '../ui/kit';
+import { Count, Seg, Empty, Fold } from '../ui/kit';
 import { Icon } from '../ui/icons';
 import { db } from '../data/store';
 import { role, session } from '../data/auth';
@@ -22,6 +22,7 @@ import { fmtAmt } from '../lib/num';
 import { raw, Raw } from '../lib/words';
 import { fmtQ } from '../lib/units';
 import { LotWarnings } from '../ui/lotWarn';
+import { payUnitsText } from './saw';
 
 const volFmt = (v: number) => fmtVol(v);
 
@@ -107,18 +108,18 @@ export function Home() {
               <div><div class="l"><span class="key" style="background:var(--heart)" />Omborda</div><div class="b"><Count value={restVol} format={volFmt} /></div></div>
             </div>
             {inVol > 0 && <div class="flowbar" aria-hidden="true"><span style={`width:${(doneAll / inVol) * 100}%;background:var(--pine-ink)`} /><span style={`width:${(openVol / inVol) * 100}%;background:var(--blue)`} /></div>}
-            <div class="stack" style="gap:6px">
-              <div class="row between"><b style="font-size:15px">Soatlik oqim</b><Seg small value={series} onChange={setSeries} options={[['out', 'Tayyor mahsulot'], ['log', 'Arraga berildi']]} /></div>
+            <Fold id="home-hours" bare title="Soatlik oqim" summary="tayyor mahsulot va arraga berilgan, soat bo‘yicha">
+              <Seg small value={series} onChange={setSeries} options={[['out', 'Tayyor mahsulot'], ['log', 'Arraga berildi']]} />
               <HourBars data={bars} nowIdx={isToday ? nowH - h0 : -1} color="var(--pine-ink)" fmt={(v) => fmtScaled(mulDivRound(v, 1, 1e8), 1)} height={104} />
               <span class="small" style="opacity:.8">m³, soat bo‘yicha. Ko‘k ustun: hozirgi soat.</span>
-            </div>
+            </Fold>
           </div>
         </div>
       </section>
 
       {r !== 'arrachi' && <OrdersStrip />}
 
-      {boss && <DailyCard day={day} compact />}
+      {boss && <Fold id="home-daily" title={isToday ? 'Kunlik hisobot: bugun' : `Kunlik hisobot: ${fmtLong(day)}`} summary="yuk, arra, savdo, ish haqi · eshitish va nusxa olish"><DailyCard day={day} compact /></Fold>}
 
       {(can(r, 'batches') || can(r, 'outputs')) && r !== 'arrachi' && (
         <div class="row no-print" style="gap:8px">
@@ -138,11 +139,11 @@ export function Home() {
         </div>
       )}
 
-      {boss && <ControlPanel day={day} dEnd={dEnd} />}
+      {boss && <ControlFold day={day} dEnd={dEnd} />}
 
-      <div class="cols">
-        <section class="stack" style="gap:8px">
-          <div class="sec-h"><h2>Tayyor mahsulot, {isToday ? 'bugun' : dayKey(day)}</h2><Seg small value={unit} onChange={setUnit} options={[['m3', 'm³'], ['metr', 'metr'], ['dona', 'dona']]} /></div>
+      <div class="cols" style="gap:10px">
+        <Fold id="home-out" title={`Tayyor mahsulot, ${isToday ? 'bugun' : dayKey(day)}`} summary={prodRows.length ? `${prodRows.length} xil · ${fmtInt(sum(prodRows.map((p) => p.dona)))} dona · ${fmtVol(outVolToday)}` : 'hali kiritilmagan'}>
+          <Seg small value={unit} onChange={setUnit} options={[['m3', 'm³'], ['metr', 'metr'], ['dona', 'dona']]} />
           {prodRows.length ? prodRows.map((p) => (
             <div key={p.name} style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:6px 0;border-bottom:1px solid var(--line-2)">
               <span style="font-weight:500">{p.name}</span><b class="num">{showU(p)}</b>
@@ -150,35 +151,35 @@ export function Home() {
             </div>
           )) : <Empty title="Hali tayyor mahsulot kiritilmagan" text={can(r, 'outputs') ? 'Arradan chiqqan taxta va bruslarni kiriting.' : undefined} />}
           {prodRows.length > 0 && <div class="row between small muted"><span>Jami{doneToday && doneOut ? `, chiqim ${pct(doneOut, doneToday)}%` : ''}</span><b class="num" style="color:var(--ink)">{showU({ dona: sum(prodRows.map((p) => p.dona)), vol: outVolToday, len: sum(prodRows.map((p) => p.len)) })}</b></div>}
-        </section>
+        </Fold>
 
-        <section class="stack" style="gap:8px">
-          <div class="sec-h"><h2>Arrada hozir</h2>{can(r, 'outputs') && openBatches.length > 0 && <button class="btn sm" onClick={() => go('saw')}>Arra sexi</button>}</div>
+        <Fold id="home-open" title="Arrada hozir" summary={openBatches.length ? `${openBatches.length} ta partiya · ${fmtVol(openVol)}` : 'bo‘sh'}>
+          {can(r, 'outputs') && openBatches.length > 0 && <button class="btn sm" style="align-self:flex-start" onClick={() => go('saw')}>Arra sexi</button>}
           {openBatches.length ? openBatches.slice(0, 6).map((b) => (
             <button key={b.id} class="li" onClick={() => go('saw')}>
               <span class="t">{maps.value.machines.get(b.machineId)?.name || 'Stanok'}: {b.count} dona</span><span class="v bluec">{fmtVol(b.vol)}</span>
               <span class="s">{b.workers.map((w) => maps.value.employees.get(w)?.name).filter(Boolean).join(', ')}</span><span class="vs">{fmtRel(b.at)}</span>
             </button>
           )) : <Empty title="Arrada partiya yo‘q" />}
-        </section>
+        </Fold>
 
         {can(r, 'clients', 'read') && (
-          <section class="stack" style="gap:8px">
-            <div class="sec-h"><h2>Qarzdorlar</h2><button class="btn sm" onClick={() => go('debts')}>Hammasi</button></div>
+          <Fold id="home-debts" title="Qarzdorlar" summary={debtors.length ? `${debtors.length} mijoz · ${fmtUZS(debtTotal)}${odIds.size ? ` · ${odIds.size} tasi muddati o‘tgan` : ''}` : 'nasiya yo‘q'}>
+            <button class="btn sm" style="align-self:flex-start" onClick={() => go('debts')}>Hammasi</button>
             {debtors.length ? debtors.slice(0, 6).map((x) => (
               <button key={x.id} class="li" onClick={() => go('clients/' + x.id)}>
                 <span class="t">{maps.value.clients.get(x.id)?.name}</span><span class="v debt">{fmtBal(x.b)}</span>
                 {odIds.has(x.id) && <span class="s debt" style="font-weight:600">Muddati o‘tgan</span>}
               </button>
             )) : <Empty title="Nasiya yo‘q" />}
-          </section>
+          </Fold>
         )}
 
         {boss && (
-          <section class="stack" style="gap:8px">
-            <div class="sec-h"><h2>Amallar jurnali</h2><button class="btn sm" onClick={() => go('journal')}>Hammasi</button></div>
+          <Fold id="home-journal" title="Amallar jurnali" summary={journal(db.value)[0] ? `oxirgisi ${fmtTime(journal(db.value)[0].t)}: ${journal(db.value)[0].text}` : 'hali amal yo‘q'}>
+            <button class="btn sm" style="align-self:flex-start" onClick={() => go('journal')}>Hammasi</button>
             <JournalMini />
-          </section>
+          </Fold>
         )}
       </div>
     </Shell>
@@ -237,7 +238,7 @@ function MyWork({ day, dEnd }: { day: number; dEnd: number }) {
     <section class="panel stack" style="gap:10px">
       <div class="sec-h"><h2>Mening ishim: {isToday ? 'bugun' : fmtLong(day)}</h2></div>
       <div class="figs">
-        <div class="fig"><span class="l">{isToday ? 'Bugungi' : 'Shu kungi'} ish haqi</span><span class="b">{fmtUZS(t.base)}</span><span class="n">{fmtInt(Math.round(t.units))} dona mahsulot</span></div>
+        <div class="fig"><span class="l">{isToday ? 'Bugungi' : 'Shu kungi'} ish haqi</span><span class="b">{fmtUZS(t.base)}</span><span class="n">{payUnitsText(e.basis, t.units)}</span></div>
         <div class="fig"><span class="l">Shu oy hisoblandi</span><span class="b">{fmtUZS(mo.earned)}</span>{(mo.bonus || mo.fine) ? <span class="n">bonus {fmtUZS(mo.bonus)}, jarima {fmtUZS(mo.fine)}</span> : null}</div>
       </div>
       {t.lines && t.lines.length > 0 ? (
@@ -274,6 +275,14 @@ function OrdersStrip() {
   );
 }
 
+/** Nazorat: yopiq holatda ham asosiysi ko‘rinadi (audit holati, sof foyda, kassa) */
+function ControlFold({ day, dEnd }: { day: number; dEnd: number }) {
+  const st = auditStatus();
+  const p = profit(db.value, day, dEnd);
+  const t = tills(db.value);
+  return <Fold id="home-control" title="Nazorat: foyda, kassa, audit" summary={`${STATUS[st.level].t} · sof foyda ${fmtUZS(p.net)} · naqd ${fmtUZS(t.cash.UZS)}`}><ControlPanel day={day} dEnd={dEnd} /></Fold>;
+}
+
 function ControlPanel({ day, dEnd }: { day: number; dEnd: number }) {
   const d = db.value;
   const st = auditStatus();
@@ -286,7 +295,7 @@ function ControlPanel({ day, dEnd }: { day: number; dEnd: number }) {
   const latest = st.open.slice().sort((a, b) => (a.severity === 'critical' ? -1 : 1) - (b.severity === 'critical' ? -1 : 1) || b.seenAt - a.seenAt).slice(0, 3);
   return (
     <section class="stack" style="gap:10px">
-      <div class="sec-h"><h2>Nazorat</h2><button class="btn sm" onClick={() => go('audit')}>Audit va kassa</button></div>
+      <button class="btn sm" style="align-self:flex-start" onClick={() => go('audit')}>Audit va kassa</button>
       <button class="panel row" style={`border:0;background:${STATUS[st.level].bg};cursor:pointer;text-align:left;color:var(--ink);gap:12px`} onClick={() => go('audit')}>
         <span class="sync-dot" style={`width:16px;height:16px;background:${STATUS[st.level].c}`} />
         <span class="grow" style="display:flex;flex-direction:column"><b>{STATUS[st.level].t}</b><span class="small">Ochiq nomuvofiqlik: {st.open.length}{st.crit ? `, shundan kritik ${st.crit}` : ''}. Zaxira: {bk ? fmtDateTime(bk.at) : 'hali yo‘q'}{bkOk ? '' : ' (yangilang)'}</span></span>

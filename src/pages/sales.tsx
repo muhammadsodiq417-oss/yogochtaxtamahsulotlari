@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'preact/hooks';
 import { Shell } from '../ui/shell';
-import { Field, NumInput, MoneyInput, Seg, Select, Picker, Empty, SearchBox, useMore, toast, ask, Kv, RangePick } from '../ui/kit';
+import { Field, NumInput, MoneyInput, Seg, Select, Picker, Empty, SearchBox, useMore, toast, ask, Kv, RangePick, Fold } from '../ui/kit';
 import { Icon } from '../ui/icons';
 import { db, put, voidDoc, uid } from '../data/store';
 import { role, logEvent } from '../data/auth';
@@ -100,8 +100,10 @@ function SaleNew() {
   const TILE_MAX = 24;
   const addTile = (t: Tile) => {
     const lot = t.lot?.id;
+    if (t.qty <= 0) { toast(`${t.p.name}: omborda yo‘q, sotib bo‘lmaydi`, true); return; }
     if (lines.some((l) => l.productId === t.p.id && (l.lot || '') === (lot || ''))) { toast(`${t.p.name}${t.lotNo ? `, ${t.lotNo}-partiya` : ''} allaqachon ro‘yxatda`); return; }
-    setLines([...lines, { key: uid(), productId: t.p.id, ...(lot ? { lot } : {}), unit: 'dona', qty: null, price: convert(t.price, t.p.cur, cur, rr) }]);
+    // Miqdor 1 dan boshlanadi (yog‘ochda 1 dona, tovarda 1 birlik) — keyin o‘zgartiriladi
+    setLines([...lines, { key: uid(), productId: t.p.id, ...(lot ? { lot } : {}), unit: 'dona', qty: isGoods(t.p) ? 1000 : 1, price: convert(t.price, t.p.cur, cur, rr) }]);
   };
   const [discount, setDiscount] = useState<number | null>(0);
   const [pays, setPays] = useState<Record<PayMethod, number | null>>({ naqd: null, karta: null, click: null, payme: null, otkazma: null });
@@ -132,18 +134,19 @@ function SaleNew() {
   const cl = clientId ? maps.value.clients.get(clientId) : undefined;
   const afterDebt = (bal ? balToUZS(bal, rr) : 0) + convert(Math.max(0, debt), cur, 'UZS', rr);
   const overLimit = !!(cl?.limit && debt > 0 && afterDebt > cl.limit);
-  // Sotuvchi: narxni faqat tushira oladi va tannarxdan past sota olmaydi (tannarxning o‘zi unga ko‘rsatilmaydi)
+  // Tannarxdan past hech kim sota olmaydi. Sotuvchi narxni faqat tushira oladi, tannarx unga ko‘rsatilmaydi; egasiga ko‘rsatiladi
   const seller = r === 'sotuvchi';
+  const boss = isBoss(r);
+  const lineCost = (c: (typeof calc)[number]) => (c.q && c.p ? costFor(ls, c.l.productId, c.q.dona, c.l.lot) : 0);
   const priceErr = (() => {
-    if (!seller) return '';
+    if (cur !== 'UZS' && !rr) return '';
     let costAll = 0;
     for (const c of calc) {
       if (!c.q || !c.p || c.l.price === null) continue;
-      const list = defPrice(c.l.productId, cur, c.l.lot);
-      if (list !== null && c.l.price > list) return `${c.p.name}: narxni faqat tushirish mumkin (ko‘pi bilan ${fmtAmt(cur, list)})`;
-      const cost = costFor(ls, c.l.productId, c.q.dona, c.l.lot);
+      if (seller) { const list = defPrice(c.l.productId, cur, c.l.lot); if (list !== null && c.l.price > list) return `${c.p.name}: narxni faqat tushirish mumkin (ko‘pi bilan ${fmtAmt(cur, list)})`; }
+      const cost = lineCost(c);
       costAll += cost;
-      if (cost > 0 && convert(c.sum, cur, 'UZS', rr) < cost) return `${c.p.name}: bu narxda sotib bo‘lmaydi, tannarxdan past`;
+      if (cost > 0 && convert(c.sum, cur, 'UZS', rr) < cost) return seller ? `${c.p.name}: bu narxda sotib bo‘lmaydi, tannarxdan past` : `${c.p.name}: tannarxdan past sotib bo‘lmaydi (tannarxi ${fmtAmt(cur, convert(cost, 'UZS', cur, rr))})`;
     }
     if (costAll > 0 && convert(total, cur, 'UZS', rr) < costAll) return 'Chegirma bilan tannarxdan past bo‘lib qoladi: chegirmani kamaytiring';
     return '';
@@ -172,24 +175,25 @@ function SaleNew() {
   const balsAll = clientBalances(db.value);
   return (
     <Shell title="Yangi sotuv" sub={`Kurs: 1 $ = ${fmtRate(rr)} so‘m`} actions={<button class="icon-btn" aria-label="Yopish" onClick={() => back('sales')}><Icon name="close" /></button>}>
-      <div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+      <div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))">
         <section class="stack">
           <Field label="Mijoz" hint={clientId ? '' : 'Tanlanmasa: oddiy xaridor, to‘liq to‘lov bilan'}>
             <Picker value={clientId} onChange={setClientId} items={clients.map((c) => { const b = balsAll.get(c.id); return { id: c.id, name: c.name, sub: [c.phone, b && (b.UZS || b.USD) ? 'qarz: ' + fmtBal(b) : ''].filter(Boolean).join(', ') }; })} placeholder="Mijoz ismi yoki telefon" addLabel="Yangi mijoz" onAdd={async (name) => { const d = await put('clients', { name, active: true }); setClientId(d.id); }} />
           </Field>
-          {clientId ? <div class="row between small"><span class={bal && (bal.UZS > 0 || bal.USD > 0) ? 'debt' : 'muted'}>Hozirgi qarzi: {fmtBal(bal || { UZS: 0, USD: 0 })}</span><button class="btn sm ghost" onClick={() => setClientId('')}>Mijozsiz</button></div> : <Field label="Xaridor ismi (ixtiyoriy)"><input class="inp" value={walkName} onInput={(e) => setWalkName((e.target as HTMLInputElement).value)} /></Field>}
-          <Field label="Valyuta"><Seg value={cur} onChange={(c) => { setCur(c); setLines(lines.map((l) => ({ ...l, price: defPrice(l.productId, c, l.lot) }))); setPays({ naqd: null, karta: null, click: null, payme: null, otkazma: null }); setDiscount(0); }} options={[['UZS', 'so‘m'], ['USD', '$']]} /></Field>
+          {clientId && <div class="row between small"><span class={bal && (bal.UZS > 0 || bal.USD > 0) ? 'debt' : 'muted'}>Hozirgi qarzi: {fmtBal(bal || { UZS: 0, USD: 0 })}</span><button class="btn sm ghost" onClick={() => setClientId('')}>Mijozsiz</button></div>}
           <section class="panel stack" style="gap:8px" aria-label="Mahsulotlar katalogi">
-            <div class="row between" style="gap:8px"><b>Mahsulotni tanlang</b><span class="small muted">bosing — ro‘yxatga qo‘shiladi</span></div>
+            <div class="row between" style="gap:8px"><b>Mahsulotni tanlang</b><span class="small muted">{lines.length ? `savatda ${lines.length} ta` : 'bosing, savatga tushadi'}</span></div>
             <div class="row" style="gap:8px">{hasBoth && <Seg small value={kind} onChange={setKind} label="Turi" options={[['', 'Hammasi'], ['wood', 'Yog‘och'], ['goods', 'Qurilish mollari']]} />}<SearchBox value={q} onInput={setQ} placeholder="Qidirish" /></div>
             <div class="cat-grid">{shownTiles.slice(0, TILE_MAX).map((t) => {
               const on = lines.some((l) => l.productId === t.p.id && (l.lot || '') === (t.lot?.id || ''));
               const uLabel = isGoods(t.p) ? unitOf(t.p) : UNIT_LABEL[t.p.unit];
+              const out = t.qty <= 0;
               return (
-                <button type="button" key={t.key} class={'cat-tile' + (on ? ' on' : '') + (t.qty <= 0 ? ' out' : '')} onClick={() => addTile(t)} aria-pressed={on}>
+                <button type="button" key={t.key} class={'cat-tile' + (on ? ' on' : '') + (out ? ' out' : '')} onClick={() => addTile(t)} aria-pressed={on} disabled={out} aria-disabled={out} title={out ? 'Omborda yo‘q' : undefined}>
                   <PIcon p={t.p} />
                   <span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span class="nm">{t.p.name}</span>{pSpec(t.p) && <span class="sp">{pSpec(t.p)}</span>}{t.lotNo && <span><span class={'lot-tag' + (t.newest ? ' new' : '')}><Icon name="layers" size={12} />{t.lotNo}-partiya{t.newest ? ', yangi' : ', eski'}</span></span>}</span>
-                  <span class="pr"><b>{fmtAmt(t.p.cur, t.price)}<span class="muted" style="font-weight:400"> / {uLabel}</span></b><span class={t.qty > 0 ? 'muted' : 'debt'}>{t.qty > 0 ? fmtQ(t.p, t.qty) : 'tugagan'}</span></span>
+                  <span class="pr"><b>{fmtAmt(t.p.cur, t.price)} <span class="u">/ {uLabel}</span></b><span class={out ? 'debt' : 'muted'}>{out ? 'tugagan' : fmtQ(t.p, t.qty)}</span></span>
+                  {on && <span class="tick" aria-hidden="true"><Icon name="check" size={14} stroke={3} /></span>}
                 </button>
               );
             })}</div>
@@ -201,7 +205,7 @@ function SaleNew() {
             const st = c.l.lot && tl ? { dona: tl.qty } : stock.get(c.l.productId);
             const pv = c.p ? productPiece(c.p) : 0;
             return (
-              <div key={c.l.key} class="panel stack" style="gap:10px">
+              <div key={c.l.key} class="panel stack sale-line" style="gap:10px">
                 <div class="row" style="gap:10px;flex-wrap:nowrap;align-items:flex-start">
                   <PIcon p={c.p} />
                   <div class="grow" style="display:flex;flex-direction:column;min-width:0"><b>{i + 1}. {c.p?.name || '—'}</b><span class="small muted">{[pSpec(c.p), tl?.lotNo ? `${tl.lotNo}-partiya${tl.newest ? ' (yangi)' : ' (eski)'}` : ''].filter(Boolean).join('; ')}</span></div>
@@ -224,6 +228,7 @@ function SaleNew() {
                   <Field label="Summa"><div class="inp" style="display:flex;align-items:center;justify-content:flex-end;background:var(--surface-2);font-weight:700">{fmtAmt(cur, c.sum)}</div></Field>
                 </div>
                 {seller && <div class="small muted">Narxni faqat tushirish mumkin, tannarxdan pastga emas.</div>}
+                {boss && c.q && lineCost(c) > 0 && <div class={'small ' + (convert(c.sum, cur, 'UZS', rr) < lineCost(c) ? 'debt' : 'muted')}>Tannarxi: {fmtAmt(cur, convert(lineCost(c), 'UZS', cur, rr))}, undan past sotib bo‘lmaydi</div>}
                 {c.p && pv > 0 && <div class="small muted">1 dona = {fmtVol(pv, 4)}</div>}
               </div>
             );
@@ -231,26 +236,33 @@ function SaleNew() {
           {!lines.length && <div class="small muted" style="text-align:center;padding:8px">Yuqoridagi katalogdan mahsulot tanlang.</div>}
         </section>
         <section class="stack">
-          <Field label="Chegirma"><MoneyInput value={discount} onValue={setDiscount} cur={cur} /></Field>
           <div class="stack" style="gap:8px">
             <div class="row between"><b>To‘lov</b><button class="btn sm" onClick={() => setPays({ naqd: Math.max(0, total), karta: null, click: null, payme: null, otkazma: null })}>To‘liq naqd</button></div>
-            {(Object.keys(PAY_LABEL) as PayMethod[]).map((m) => (
-              <label key={m} class="field" style="display:grid;grid-template-columns:110px minmax(0,1fr);gap:10px;align-items:center;color:var(--ink)"><span>{PAY_LABEL[m]}</span><MoneyInput value={pays[m]} onValue={(v) => setPays({ ...pays, [m]: v })} cur={cur} /></label>
-            ))}
+            <label class="field pay-row"><span>{PAY_LABEL.naqd}</span><MoneyInput value={pays.naqd} onValue={(v) => setPays({ ...pays, naqd: v })} cur={cur} /></label>
+            <Fold id="sale-pay-more" title="Karta, Click, Payme, o‘tkazma" summary={(() => { const o = (['karta', 'click', 'payme', 'otkazma'] as PayMethod[]).filter((m) => pays[m]); return o.length ? o.map((m) => `${PAY_LABEL[m]} ${fmtAmt(cur, pays[m]!)}`).join(', ') : 'boshqa to‘lov turlari'; })()}>
+              {(['karta', 'click', 'payme', 'otkazma'] as PayMethod[]).map((m) => (
+                <label key={m} class="field pay-row"><span>{PAY_LABEL[m]}</span><MoneyInput value={pays[m]} onValue={(v) => setPays({ ...pays, [m]: v })} cur={cur} /></label>
+              ))}
+            </Fold>
           </div>
           {debt > 0 && clientId && <Field label="Nasiya muddati"><input class="inp" type="date" value={toDateInput(due)} onInput={(e) => setDue(fromDateInput((e.target as HTMLInputElement).value) || due)} /></Field>}
-          <Field label="Vaqti"><input class="inp" type="datetime-local" value={toLocalInput(at)} onInput={(e) => setAt(fromLocalInput((e.target as HTMLInputElement).value))} /></Field>
-          <Field label="Izoh"><input class="inp" value={note} onInput={(e) => setNote((e.target as HTMLInputElement).value)} /></Field>
+          <Fold id="sale-more" title="Qo‘shimcha: valyuta, chegirma, vaqt, izoh" summary={`${cur === 'UZS' ? 'so‘m' : 'dollar'}${disc ? ` · chegirma ${fmtAmt(cur, disc)}` : ''} · ${Math.abs(at - Date.now()) < 120_000 ? 'hozir' : fmtDateTime(at)}${note ? ' · izoh bor' : ''}`}>
+            <Field label="Valyuta"><Seg value={cur} onChange={(c) => { setCur(c); setLines(lines.map((l) => ({ ...l, price: defPrice(l.productId, c, l.lot) }))); setPays({ naqd: null, karta: null, click: null, payme: null, otkazma: null }); setDiscount(0); }} options={[['UZS', 'so‘m'], ['USD', '$']]} /></Field>
+            <Field label="Chegirma"><MoneyInput value={discount} onValue={setDiscount} cur={cur} /></Field>
+            {!clientId && <Field label="Xaridor ismi (ixtiyoriy)"><input class="inp" value={walkName} onInput={(e) => setWalkName((e.target as HTMLInputElement).value)} /></Field>}
+            <Field label="Vaqti"><input class="inp" type="datetime-local" value={toLocalInput(at)} onInput={(e) => setAt(fromLocalInput((e.target as HTMLInputElement).value))} /></Field>
+            <Field label="Izoh"><input class="inp" value={note} onInput={(e) => setNote((e.target as HTMLInputElement).value)} /></Field>
+          </Fold>
           {(grams > 0 || lowAfter.length > 0) && (
             <div class="panel tint stack" style="gap:4px">
               {grams > 0 && <Kv k="Jami og‘irligi" v={fmtKg(grams)} />}
               {lowAfter.length > 0 && <div class="small" style="font-weight:600">Sotuvdan keyin kam qoladi: {lowAfter.map((x) => `${x.p.name} (${fmtQ(x.p, x.left)})`).join(', ')}</div>}
             </div>
           )}
-          <div class="panel" style="background:var(--pine);color:var(--pine-ink);border:0;position:sticky;bottom:calc(var(--nav-h) + 10px)">
+          <div class="panel sale-total" style="background:var(--pine);color:var(--pine-ink);border:0;position:sticky;bottom:calc(var(--nav-h) + 10px)">
             <Kv k="Mahsulotlar" v={fmtAmt(cur, itemsSum)} />
             {disc > 0 && <Kv k="Chegirma" v={'−' + fmtAmt(cur, disc)} />}
-            <div class="row between" style="margin:8px 0"><span>Jami</span><b class="big" style="font-size:36px">{fmtAmt(cur, Math.max(0, total))}</b></div>
+            <div class="row between" style="margin:8px 0"><span>Jami</span><b key={total} class="big bump" style="font-size:clamp(26px, 8vw, 36px)">{fmtAmt(cur, Math.max(0, total))}</b></div>
             {rr > 0 && total > 0 && <div class="small" style="text-align:right;margin-top:-6px;margin-bottom:6px">{fmtAmt(cur === 'UZS' ? 'USD' : 'UZS', convert(total, cur, cur === 'UZS' ? 'USD' : 'UZS', rr))}</div>}
             <Kv k="To‘landi" v={fmtAmt(cur, paid)} />
             <Kv k="Nasiyaga" v={fmtAmt(cur, Math.max(0, debt))} cls={debt > 0 ? 'debt' : ''} />

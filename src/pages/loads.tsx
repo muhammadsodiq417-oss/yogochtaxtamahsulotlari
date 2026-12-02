@@ -190,7 +190,7 @@ function LoadNew() {
   const delSize = (d: number) => setSizeRows(sizeRows.filter((x) => x.d !== d));
   return (
     <Shell title="Yuk qabul qilish" sub={`${Raw()}ni o‘lchash va hajmni hisoblash`} actions={<button class="icon-btn" aria-label="Orqaga" onClick={() => back('loads')}><Icon name="close" /></button>}>
-      <div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+      <div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))">
         <section class="stack">
           <Field label="Nima keldi"><Seg value={what} onChange={setWhat} options={[['wood', 'Yog‘och'], ['goods', 'Qurilish mollari'], ['both', 'Ikkalasi']]} /></Field>
           <Field label="Ta’minotchi"><Picker value={supplierId} onChange={setSupplierId} items={suppliers.map((s) => ({ id: s.id, name: s.name, sub: s.phone }))} placeholder="Nomini yozing" addLabel="Yangi ta’minotchi" onAdd={async (name) => { const d = await put('suppliers', { name, active: true }); setSupplierId(d.id); }} /></Field>

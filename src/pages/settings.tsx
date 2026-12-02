@@ -365,7 +365,7 @@ export function SettingsPage() {
           <section class="panel stack">
             <h2 style="font-size:17px">Kurs va server</h2>
             <RateLine />
-            <div class="row" style="justify-content:space-between"><span>Server</span><SyncStatus /></div>
+            <div class="stack" style="gap:2px"><span class="small muted">Server</span><SyncStatus /></div>
           </section>
           {boss && <Brand />}
           {boss && <ReportTime />}

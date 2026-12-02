@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Shell } from '../ui/shell';
-import { Empty, toast, ask, useMore, Seg } from '../ui/kit';
+import { Empty, toast, ask, useMore, Seg, Fold } from '../ui/kit';
 import { Icon, Blade } from '../ui/icons';
 import { HourBars } from '../ui/wall';
 import { db, update, voidDoc } from '../data/store';
@@ -16,6 +16,9 @@ import { stdReport, stdInText, stdPay, stdPiece, stdOutVol } from '../domain/sta
 import type { Standard } from '../data/types';
 
 const pct = (a: number, b: number) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0);
+/** Ishbay haqi asosi: qisqa nomi va birligi */
+export const BASIS_SHORT: Record<string, string> = { product: 'mahsulot turiga qarab', dona: 'tayyor mahsulot donasi', log_dona: 'arralangan yog‘och donasi', m3_log: 'arralangan yog‘och m³', m3_out: 'tayyor mahsulot m³' };
+export const payUnitsText = (basis: string | undefined, units: number) => (basis === 'dona' || basis === 'product' ? `${fmtInt(Math.round(units))} dona mahsulot` : basis === 'log_dona' ? `${fmtInt(Math.round(units * 10) / 10)} dona yog‘och` : fmtVol(units));
 /** 1 dona yog‘ochdan necha dona (bir xonali kasr bilan) */
 const per1 = (n: number, logs: number) => (logs ? String(Math.round((n / logs) * 10) / 10).replace('.', ',') : '—');
 
@@ -174,6 +177,12 @@ export function SawPage() {
   const flow = sawFlow(d, from, Date.now());
   const pm = maps.value.products;
   const canCut = can(r, 'batches') && can(r, 'outputs');
+  // Mahsulot kiritilmay yopilgan partiyalar (ish haqi va chiqim noto‘g‘ri chiqadi)
+  const noOut = done.filter((b) => (bs.get(b.id)?.outDona || 0) === 0);
+  const reopen = async (id: string) => {
+    if (!(await ask({ title: 'Partiyani qayta ochish', text: 'Partiya yana “arrada” bo‘ladi: chiqqan mahsulotni kiritib, keyin yana yopasiz.', ok: 'Qayta ochish' }))) return;
+    await update('batches', id, { status: 'open', doneAt: null }); await logEvent('partiya', 'Partiya qayta ochildi'); toast('Partiya qayta ochildi: endi mahsulot kiritish mumkin');
+  };
   const voidBatch = async (id: string) => {
     if (live(d.outputs).some((o) => o.batchId === id)) { toast('Bu partiyadan mahsulot kiritilgan. Avval o‘sha yozuvlarni bekor qiling.', true); return; }
     const reason = await ask({ title: 'Partiyani bekor qilish', text: `${Raw()} omborga qaytadi. Yozuv jurnalda qoladi.`, input: 'Sababi', ok: 'Bekor qilish', danger: true });
@@ -189,9 +198,10 @@ export function SawPage() {
         {can(r, 'batches') && <button class="btn" onClick={() => openDialog('batch')}><Icon name="saw" size={18} />{Raw()}ni arraga berish</button>}
         {can(r, 'outputs') && <button class="btn" onClick={() => openDialog('output')}><Icon name="out" size={18} />Tayyor mahsulot kiritish</button>}
       </div>
-      {canCut && <p class="small muted" style="margin:-4px 0 0">“Arraladim” — standart bo‘yicha bir qadamda: necha dona yog‘och arralangani kiritiladi, chiqqan mahsulot va ish haqi o‘zi hisoblanadi.</p>}
 
-      <Standards period={period} setPeriod={setPeriod} />
+      <Fold id="saw-std" title="Kesish standartlari" summary={`${live(d.standards).filter((x) => x.active).length} ta · 1 dona yog‘ochdan nima chiqadi`}>
+        <Standards period={period} setPeriod={setPeriod} />
+      </Fold>
 
 
       {(myOrders.length > 0 || isBoss(r)) && (
@@ -205,7 +215,7 @@ export function SawPage() {
         </section>
       )}
 
-      <div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
+      <div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))">
         {machines.map((m) => {
           const open = batches.filter((b) => b.machineId === m.id && b.status === 'open').sort((a, b) => a.at - b.at);
           const today = sum(batches.filter((b) => b.machineId === m.id && b.status === 'done' && (b.doneAt || 0) >= day).map((b) => b.vol));
@@ -245,8 +255,8 @@ export function SawPage() {
         {!machines.length && <Empty title="Stanok qo‘shilmagan" text="Sozlamalarda stanoklarni qo‘shing." action={isBoss(r) && <button class="btn pri" onClick={() => openDialog('machine')}>Stanok qo‘shish</button>} />}
       </div>
 
-      <section class="stack" style="gap:8px">
-        <div class="sec-h"><h2>Arradan nima o‘tdi</h2><Seg small value={period} onChange={setPeriod} label="Davr" options={[['day', 'Bugun'], ['week', '7 kun'], ['month', 'Shu oy']]} /></div>
+      <Fold id="saw-flow" title="Arradan nima o‘tdi" summary={`${period === 'day' ? 'bugun' : period === 'week' ? '7 kun' : 'shu oy'}: kirdi ${fmtInt(flow.inCount)} dona (${fmtVol(flow.inVol)}), chiqdi ${fmtInt(sum(flow.outs.map((x) => x.dona)))} dona (${fmtVol(flow.outVol)})`}>
+        <Seg small value={period} onChange={setPeriod} label="Davr" options={[['day', 'Bugun'], ['week', '7 kun'], ['month', 'Shu oy']]} />
         <div class="cols" style="gap:12px">
           <div class="panel stack flow-in" style="gap:6px">
             <h3 class="io-h"><span class="dot raw" />Kirdi: xom yog‘och</h3>
@@ -266,32 +276,28 @@ export function SawPage() {
             {flow.inVol > 0 && flow.outVol > 0 && <span class="small muted">Xom yog‘ochdan chiqim: {fmtScaled(mulDivRound(flow.outVol, 1000, flow.inVol), 1)}% (davrdagi ochiq partiyalar ham hisobda)</span>}
           </div>
         </div>
-      </section>
+      </Fold>
 
-      <section class="panel stack" style="gap:8px">
-        <div class="sec-h"><h2>Bugun soat bo‘yicha tayyor mahsulot, m³</h2></div>
+      <Fold id="saw-hours" title="Bugun soat bo‘yicha" summary={`tayyor mahsulot ${fmtVol(todayOut)}`}>
         <HourBars data={bars} nowIdx={nowH - 7} fmt={(v) => fmtScaled(mulDivRound(v, 1, 1e8), 1)} />
-      </section>
+      </Fold>
 
-      <div class="cols">
-        {pieceWorkers.length > 0 && (
-          <section class="stack" style="gap:8px">
-            <div class="sec-h"><h2>Ishbay haqi</h2><span class="small muted">bugun / shu oy</span></div>
-            {pieceWorkers.map((e) => {
-              const t = payroll(d, e, day, day + DAY - 1), mo = payroll(d, e, startOfMonth(Date.now()), Date.now());
-              return <div key={e.id} class="li" style="cursor:default"><span class="t">{e.name}</span><span class="v">{fmtUZS(t.base)}</span><span class="s">{e.basis === 'dona' || e.basis === 'product' ? `${fmtInt(Math.round(t.units))} dona` : fmtVol(t.units)} bugun{e.basis === 'product' ? ', mahsulot turiga qarab' : ''}</span><span class="vs">oy: {fmtUZS(mo.earned)}</span></div>;
-            })}
-          </section>
-        )}
-        <section class="stack" style="gap:8px">
-          <div class="sec-h"><h2>Yakunlangan partiyalar</h2></div>
-          {shownDone.length ? shownDone.map((b) => {
-            const st = bs.get(b.id)!;
-            return <div key={b.id} class="li" style="cursor:default"><span class="t">{maps.value.machines.get(b.machineId)?.name}: {rawLabel(maps.value.loads.get(b.loadId), b.rows)}, {b.count} dona {fmtVol(b.vol)}</span><span class="v">{String(Math.round(st.yieldPct * 1000) / 10).replace('.', ',')}%</span><span class="s">{fmtRel(b.doneAt || b.at)}, mahsulot {fmtVol(st.outVol)}, otxod {fmtVol(st.waste)}{piece(b.id, b.count)}</span><span class="vs">chiqim</span></div>;
-          }) : <Empty title="Hali yakunlangan partiya yo‘q" />}
-          {more}
-        </section>
-      </div>
+      {pieceWorkers.length > 0 && (() => {
+        const rows = pieceWorkers.map((e) => ({ e, t: payroll(d, e, day, day + DAY - 1), mo: payroll(d, e, startOfMonth(Date.now()), Date.now()) }));
+        return (
+          <Fold id="saw-pay" title="Ishbay haqi" summary={`bugun ${fmtUZS(sum(rows.map((x) => x.t.base)))} · shu oy ${fmtUZS(sum(rows.map((x) => x.mo.earned)))}`}>
+            {rows.map(({ e, t, mo }) => <a key={e.id} href={'#/staff/' + e.id} class="li"><span class="t">{e.name}</span><span class="v">{fmtUZS(t.base)}</span><span class="s">{payUnitsText(e.basis, t.units)} bugun · {BASIS_SHORT[e.basis || 'm3_log']}</span><span class="vs">oy: {fmtUZS(mo.earned)}</span></a>)}
+          </Fold>
+        );
+      })()}
+      <Fold id="saw-done" title="Yakunlangan partiyalar" summary={`${done.length} ta${noOut.length ? ` · ${noOut.length} tasidan mahsulot kiritilmagan` : ''}`}>
+        {shownDone.length ? shownDone.map((b) => {
+          const st = bs.get(b.id)!;
+          const empty = st.outDona === 0;
+          return <div key={b.id} class={'li' + (empty ? ' warn-li' : '')} style="cursor:default"><span class="t">{maps.value.machines.get(b.machineId)?.name}: {rawLabel(maps.value.loads.get(b.loadId), b.rows)}, {b.count} dona {fmtVol(b.vol)}</span><span class="v">{String(Math.round(st.yieldPct * 1000) / 10).replace('.', ',')}%</span><span class="s">{fmtRel(b.doneAt || b.at)}, mahsulot {fmtVol(st.outVol)}, otxod {fmtVol(st.waste)}{piece(b.id, b.count)}{empty ? <b class="debt"> · mahsulot kiritilmagan</b> : null}</span><span class="vs">{can(r, 'outputs') && isBoss(r) ? <button class="btn sm ghost" onClick={() => reopen(b.id)}>Qayta ochish</button> : 'chiqim'}</span></div>;
+        }) : <Empty title="Hali yakunlangan partiya yo‘q" />}
+        {more}
+      </Fold>
     </Shell>
   );
 }
